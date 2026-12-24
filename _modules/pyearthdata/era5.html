@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>pyearthdata.era5 &#8212; PyEarthData 1.1.1.dev10+ged538b9cc documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <script src="../../_static/documentation_options.js?v=d7eb7bb2"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+   
+  <link rel="stylesheet" href="../../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <h1>Source code for pyearthdata.era5</h1><div class="highlight"><pre>
+<span></span><span class="sd">"""</span>
+<span class="sd">ERA5 module: Copernicus ERA5 via the Climate Data Store (CDS)</span>
+
+<span class="sd">Validated request building plus download through the CDS API.</span>
+<span class="sd">Downloads need the ``cds`` extra (``pip install PyEarthData[cds]``)</span>
+<span class="sd">and a CDS API key in ``~/.cdsapirc`` (see</span>
+<span class="sd">https://cds.climate.copernicus.eu/how-to-api). Request building</span>
+<span class="sd">(:func:`build_request`) needs neither and fails locally on bad</span>
+<span class="sd">variables, areas or dates instead of after a long CDS queue wait.</span>
+<span class="sd">Open it with :func:`open_dataset` (needs the ``xarray`` extra).</span>
+<span class="sd">"""</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">validate_bbox</span><span class="p">,</span> <span class="n">validate_date_range</span>
+
+<span class="c1">#: CDS dataset identifiers supported by :func:`build_request`.</span>
+<span class="n">DATASETS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">([</span>
+    <span class="s2">"reanalysis-era5-single-levels"</span><span class="p">,</span>
+    <span class="s2">"reanalysis-era5-pressure-levels"</span><span class="p">,</span>
+    <span class="s2">"reanalysis-era5-land"</span><span class="p">,</span>
+    <span class="s2">"reanalysis-era5-single-levels-monthly-means"</span><span class="p">,</span>
+    <span class="s2">"reanalysis-era5-pressure-levels-monthly-means"</span><span class="p">,</span>
+    <span class="s2">"reanalysis-era5-land-monthly-means"</span><span class="p">,</span>
+<span class="p">])</span>
+
+<span class="c1">#: Common ERA5 variable names (CDS naming, underscores).</span>
+<span class="n">VARIABLES</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">([</span>
+    <span class="s2">"2m_temperature"</span><span class="p">,</span> <span class="s2">"2m_dewpoint_temperature"</span><span class="p">,</span>
+    <span class="s2">"10m_u_component_of_wind"</span><span class="p">,</span> <span class="s2">"10m_v_component_of_wind"</span><span class="p">,</span>
+    <span class="s2">"mean_sea_level_pressure"</span><span class="p">,</span> <span class="s2">"surface_pressure"</span><span class="p">,</span>
+    <span class="s2">"total_precipitation"</span><span class="p">,</span> <span class="s2">"surface_solar_radiation_downwards"</span><span class="p">,</span>
+    <span class="s2">"surface_thermal_radiation_downwards"</span><span class="p">,</span> <span class="s2">"sea_surface_temperature"</span><span class="p">,</span>
+    <span class="s2">"soil_temperature_level_1"</span><span class="p">,</span> <span class="s2">"volumetric_soil_water_layer_1"</span><span class="p">,</span>
+    <span class="s2">"temperature"</span><span class="p">,</span> <span class="s2">"geopotential"</span><span class="p">,</span> <span class="s2">"u_component_of_wind"</span><span class="p">,</span>
+    <span class="s2">"v_component_of_wind"</span><span class="p">,</span> <span class="s2">"specific_humidity"</span><span class="p">,</span>
+    <span class="s2">"relative_humidity"</span><span class="p">,</span> <span class="s2">"vertical_velocity"</span><span class="p">,</span>
+<span class="p">])</span>
+
+<span class="n">_PRESSURE_LEVELS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">([</span>
+    <span class="s2">"1"</span><span class="p">,</span> <span class="s2">"2"</span><span class="p">,</span> <span class="s2">"3"</span><span class="p">,</span> <span class="s2">"5"</span><span class="p">,</span> <span class="s2">"7"</span><span class="p">,</span> <span class="s2">"10"</span><span class="p">,</span> <span class="s2">"20"</span><span class="p">,</span> <span class="s2">"30"</span><span class="p">,</span> <span class="s2">"50"</span><span class="p">,</span> <span class="s2">"70"</span><span class="p">,</span> <span class="s2">"100"</span><span class="p">,</span>
+    <span class="s2">"125"</span><span class="p">,</span> <span class="s2">"150"</span><span class="p">,</span> <span class="s2">"175"</span><span class="p">,</span> <span class="s2">"200"</span><span class="p">,</span> <span class="s2">"225"</span><span class="p">,</span> <span class="s2">"250"</span><span class="p">,</span> <span class="s2">"300"</span><span class="p">,</span> <span class="s2">"350"</span><span class="p">,</span> <span class="s2">"400"</span><span class="p">,</span>
+    <span class="s2">"450"</span><span class="p">,</span> <span class="s2">"500"</span><span class="p">,</span> <span class="s2">"550"</span><span class="p">,</span> <span class="s2">"600"</span><span class="p">,</span> <span class="s2">"650"</span><span class="p">,</span> <span class="s2">"700"</span><span class="p">,</span> <span class="s2">"750"</span><span class="p">,</span> <span class="s2">"775"</span><span class="p">,</span> <span class="s2">"800"</span><span class="p">,</span>
+    <span class="s2">"825"</span><span class="p">,</span> <span class="s2">"850"</span><span class="p">,</span> <span class="s2">"875"</span><span class="p">,</span> <span class="s2">"900"</span><span class="p">,</span> <span class="s2">"925"</span><span class="p">,</span> <span class="s2">"950"</span><span class="p">,</span> <span class="s2">"975"</span><span class="p">,</span> <span class="s2">"1000"</span><span class="p">,</span>
+<span class="p">])</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_as_list</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">kind</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="n">items</span> <span class="o">=</span> <span class="p">[</span><span class="n">v</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">value</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">v</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">items</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">v</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">value</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2"> must not be empty"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">items</span>
+
+
+<div class="viewcode-block" id="build_request">
+<a class="viewcode-back" href="../../era5.html#pyearthdata.era5.build_request">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">build_request</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">variables</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">area</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                  <span class="n">pressure_levels</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">times</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                  <span class="n">data_format</span><span class="o">=</span><span class="s2">"netcdf"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Build and validate a CDS API request dict (no network call).</span>
+
+<span class="sd">    :param dataset: [string] CDS dataset ID. See :data:`DATASETS`.</span>
+<span class="sd">    :param variables: [string or list] ERA5 variable names in CDS</span>
+<span class="sd">        naming. See :data:`VARIABLES`; unknown names raise here so</span>
+<span class="sd">        typos fail locally instead of in the CDS queue.</span>
+<span class="sd">    :param start: Start date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param end: End date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param area: [tuple or None] ``(lon_min, lat_min, lon_max,</span>
+<span class="sd">        lat_max)``. Converted to CDS ``[north, west, south, east]``</span>
+<span class="sd">        order. ``None`` requests the global field.</span>
+<span class="sd">    :param pressure_levels: [list or None] Pressure levels in hPa,</span>
+<span class="sd">        required for pressure-level datasets, e.g. ``["500",</span>
+<span class="sd">        "850"]``.</span>
+<span class="sd">    :param times: [list or None] UTC times, e.g. ``["00:00",</span>
+<span class="sd">        "12:00"]``. Defaults to all four synoptic hours subset</span>
+<span class="sd">        ``00/06/12/18`` -- pass explicitly for hourly data.</span>
+<span class="sd">    :param data_format: [string] ``"netcdf"`` or ``"grib"``.</span>
+<span class="sd">    :return: [dict] Request dict ready for :func:`download`.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        req = era5.build_request(</span>
+<span class="sd">            "reanalysis-era5-single-levels",</span>
+<span class="sd">            ["2m_temperature", "total_precipitation"],</span>
+<span class="sd">            "2020-01-01", "2020-01-31", area=(76, 21, 78, 23))</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">dataset</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">DATASETS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Unknown dataset </span><span class="si">{</span><span class="n">dataset</span><span class="si">!r}</span><span class="s2">. Choose one of: "</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">DATASETS</span><span class="p">))</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">names</span> <span class="o">=</span> <span class="n">_as_list</span><span class="p">(</span><span class="n">variables</span><span class="p">,</span> <span class="s2">"variables"</span><span class="p">)</span>
+    <span class="n">unknown</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">names</span> <span class="k">if</span> <span class="n">n</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">VARIABLES</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">unknown</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Unknown ERA5 variable(s): </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">unknown</span><span class="p">)</span><span class="si">}</span><span class="s2">. "</span>
+            <span class="s2">"Use CDS names such as '2m_temperature'; see the CDS "</span>
+            <span class="s2">"dataset page for the full list."</span><span class="p">)</span>
+    <span class="n">first</span><span class="p">,</span> <span class="n">last</span> <span class="o">=</span> <span class="n">validate_date_range</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">data_format</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"netcdf"</span><span class="p">,</span> <span class="s2">"grib"</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"data_format must be 'netcdf' or 'grib', "</span>
+            <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="n">data_format</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">years</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">({</span><span class="nb">str</span><span class="p">(</span><span class="n">y</span><span class="p">)</span> <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">year</span><span class="p">,</span> <span class="n">last</span><span class="o">.</span><span class="n">year</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)})</span>
+    <span class="c1"># CDS splits year/month/day. Multi-year spans request every</span>
+    <span class="c1"># month; single-year spans restrict months (and, for a single</span>
+    <span class="c1"># month, days) to the requested range.</span>
+    <span class="n">months</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">m</span><span class="si">:</span><span class="s2">02d</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">13</span><span class="p">)]</span>
+    <span class="k">if</span> <span class="n">first</span><span class="o">.</span><span class="n">year</span> <span class="o">==</span> <span class="n">last</span><span class="o">.</span><span class="n">year</span><span class="p">:</span>
+        <span class="n">months</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">m</span><span class="si">:</span><span class="s2">02d</span><span class="si">}</span><span class="s2">"</span>
+                  <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">month</span><span class="p">,</span> <span class="n">last</span><span class="o">.</span><span class="n">month</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)]</span>
+    <span class="n">days</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">d</span><span class="si">:</span><span class="s2">02d</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">32</span><span class="p">)]</span>
+    <span class="k">if</span> <span class="n">first</span><span class="o">.</span><span class="n">year</span> <span class="o">==</span> <span class="n">last</span><span class="o">.</span><span class="n">year</span> <span class="ow">and</span> <span class="n">first</span><span class="o">.</span><span class="n">month</span> <span class="o">==</span> <span class="n">last</span><span class="o">.</span><span class="n">month</span><span class="p">:</span>
+        <span class="n">days</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">d</span><span class="si">:</span><span class="s2">02d</span><span class="si">}</span><span class="s2">"</span>
+                <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">day</span><span class="p">,</span> <span class="n">last</span><span class="o">.</span><span class="n">day</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)]</span>
+    <span class="n">request</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"product_type"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"reanalysis"</span><span class="p">],</span>
+        <span class="s2">"variable"</span><span class="p">:</span> <span class="n">names</span><span class="p">,</span>
+        <span class="s2">"year"</span><span class="p">:</span> <span class="n">years</span><span class="p">,</span>
+        <span class="s2">"month"</span><span class="p">:</span> <span class="n">months</span><span class="p">,</span>
+        <span class="s2">"day"</span><span class="p">:</span> <span class="n">days</span><span class="p">,</span>
+        <span class="s2">"time"</span><span class="p">:</span> <span class="n">_as_list</span><span class="p">(</span><span class="n">times</span><span class="p">,</span> <span class="s2">"times"</span><span class="p">)</span> <span class="ow">or</span>
+                <span class="p">[</span><span class="s2">"00:00"</span><span class="p">,</span> <span class="s2">"06:00"</span><span class="p">,</span> <span class="s2">"12:00"</span><span class="p">,</span> <span class="s2">"18:00"</span><span class="p">],</span>
+        <span class="s2">"data_format"</span><span class="p">:</span> <span class="n">data_format</span><span class="p">,</span>
+        <span class="s2">"download_format"</span><span class="p">:</span> <span class="s2">"unarchived"</span><span class="p">,</span>
+    <span class="p">}</span>
+    <span class="k">if</span> <span class="n">area</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">lon_min</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">lat_max</span> <span class="o">=</span> <span class="n">validate_bbox</span><span class="p">(</span><span class="n">area</span><span class="p">)</span>
+        <span class="n">request</span><span class="p">[</span><span class="s2">"area"</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">lat_max</span><span class="p">,</span> <span class="n">lon_min</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">]</span>
+    <span class="n">needs_levels</span> <span class="o">=</span> <span class="s2">"pressure-levels"</span> <span class="ow">in</span> <span class="n">dataset</span>
+    <span class="k">if</span> <span class="n">needs_levels</span><span class="p">:</span>
+        <span class="n">levels</span> <span class="o">=</span> <span class="n">_as_list</span><span class="p">(</span><span class="n">pressure_levels</span><span class="p">,</span> <span class="s2">"pressure_levels"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">levels</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Dataset </span><span class="si">{</span><span class="n">dataset</span><span class="si">}</span><span class="s2"> needs pressure_levels, "</span>
+                <span class="s2">"e.g. ['500', '850']"</span><span class="p">)</span>
+        <span class="n">bad</span> <span class="o">=</span> <span class="p">[</span><span class="n">lv</span> <span class="k">for</span> <span class="n">lv</span> <span class="ow">in</span> <span class="n">levels</span> <span class="k">if</span> <span class="n">lv</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_PRESSURE_LEVELS</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">bad</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Invalid pressure level(s): </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">bad</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">request</span><span class="p">[</span><span class="s2">"pressure_level"</span><span class="p">]</span> <span class="o">=</span> <span class="n">levels</span>
+    <span class="k">elif</span> <span class="n">pressure_levels</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Dataset </span><span class="si">{</span><span class="n">dataset</span><span class="si">}</span><span class="s2"> is a single-level/land dataset; "</span>
+            <span class="s2">"pressure_levels do not apply"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">request</span></div>
+
+
+
+<div class="viewcode-block" id="download">
+<a class="viewcode-back" href="../../era5.html#pyearthdata.era5.download">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">download</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">request</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Download an ERA5 request through the CDS API.</span>
+
+<span class="sd">    Requires the ``cds`` extra and a CDS API key configured in</span>
+<span class="sd">    ``~/.cdsapirc``. CDS queues requests server-side, so large</span>
+<span class="sd">    areas can take minutes to hours; ``build_request`` validation</span>
+<span class="sd">    runs first so bad requests never enter the queue.</span>
+
+<span class="sd">    :param dataset: [string] CDS dataset ID. See :data:`DATASETS`.</span>
+<span class="sd">    :param request: [dict] Request from :func:`build_request`.</span>
+<span class="sd">    :param target: [string or path-like] Output file, e.g.</span>
+<span class="sd">        ``"era5.nc"``.</span>
+<span class="sd">    :return: [pathlib.Path] The downloaded file path.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        req = era5.build_request(</span>
+<span class="sd">            "reanalysis-era5-single-levels", ["2m_temperature"],</span>
+<span class="sd">            "2020-01-01", "2020-01-31")</span>
+<span class="sd">        era5.download("reanalysis-era5-single-levels", req,</span>
+<span class="sd">                      "era5.nc")</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">cdsapi</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+            <span class="s2">"era5.download() needs cdsapi. Install it with "</span>
+            <span class="s2">"pip install PyEarthData[cds] and configure your CDS "</span>
+            <span class="s2">"API key (see https://cds.climate.copernicus.eu/"</span>
+            <span class="s2">"how-to-api)"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">if</span> <span class="n">dataset</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">DATASETS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unknown dataset </span><span class="si">{</span><span class="n">dataset</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">"variable"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">request</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"request must be a dict from era5.build_request()"</span><span class="p">)</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+    <span class="n">dest</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+    <span class="n">dest</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">client</span> <span class="o">=</span> <span class="n">cdsapi</span><span class="o">.</span><span class="n">Client</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="n">client</span><span class="o">.</span><span class="n">retrieve</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">request</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">dest</span></div>
+
+
+
+<div class="viewcode-block" id="open_dataset">
+<a class="viewcode-back" href="../../era5.html#pyearthdata.era5.open_dataset">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">open_dataset</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Open a downloaded ERA5 file as an xarray Dataset.</span>
+
+<span class="sd">    Requires the ``xarray`` extra:</span>
+<span class="sd">    ``pip install PyEarthData[xarray]``.</span>
+
+<span class="sd">    :param path: [string or path-like] NetCDF/GRIB file from</span>
+<span class="sd">        :func:`download`.</span>
+<span class="sd">    :return: ``xarray.Dataset`` (lazy; call ``.load()`` to read).</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        ds = era5.open_dataset("era5.nc")</span>
+<span class="sd">        print(ds["t2m"])</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">xarray</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">xr</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+            <span class="s2">"open_dataset() needs xarray. Install it with "</span>
+            <span class="s2">"pip install PyEarthData[xarray]"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">return</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">"DATASETS"</span><span class="p">,</span>
+    <span class="s2">"VARIABLES"</span><span class="p">,</span>
+    <span class="s2">"build_request"</span><span class="p">,</span>
+    <span class="s2">"download"</span><span class="p">,</span>
+    <span class="s2">"open_dataset"</span><span class="p">,</span>
+<span class="p">]</span>
+</pre></div>
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../../index.html">PyEarthData</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../datasets.html">Datasets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../airs.html">AIRS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../power.html">POWER Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../openmeteo.html">Open-Meteo Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../gibs.html">GIBS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../earthdata.html">Earthdata Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../utils.html">Utilities</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../../index.html">Documentation overview</a><ul>
+  <li><a href="../index.html">Module code</a><ul>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2022, Ayush Anand.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>

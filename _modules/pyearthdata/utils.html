@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>pyearthdata.utils &#8212; PyEarthData 1.1.1.dev10+ged538b9cc documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <script src="../../_static/documentation_options.js?v=d7eb7bb2"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+   
+  <link rel="stylesheet" href="../../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <h1>Source code for pyearthdata.utils</h1><div class="highlight"><pre>
+<span></span><span class="sd">"""</span>
+<span class="sd">Utility Functions for PyEarthData package</span>
+
+<span class="sd">Shared HTTP client, validation helpers and WMTS tile maths used by</span>
+<span class="sd">every data module. The public helpers in this module are:</span>
+
+<span class="sd">* ``get`` -- backwards-compatible GET returning a ``requests.Response``</span>
+<span class="sd">* ``Client`` -- reusable client with pooling, retries and disk cache</span>
+<span class="sd">* ``PyEarthDataError`` -- single exception type for failed requests</span>
+<span class="sd">* ``latlon_to_tile``, ``tile_bounds``, ``tiles_for_bbox`` -- tile maths</span>
+<span class="sd">* ``parse_date``, ``format_date`` -- date normalisation helpers</span>
+<span class="sd">"""</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">threading</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">date</span><span class="p">,</span> <span class="n">datetime</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">requests</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">requests.adapters</span><span class="w"> </span><span class="kn">import</span> <span class="n">HTTPAdapter</span>
+
+<span class="k">try</span><span class="p">:</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">urllib3.util.retry</span><span class="w"> </span><span class="kn">import</span> <span class="n">Retry</span>
+<span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>  <span class="c1"># pragma: no cover - urllib3 is a requests dependency</span>
+    <span class="n">Retry</span> <span class="o">=</span> <span class="kc">None</span>
+
+<span class="n">__airs_base_url__</span> <span class="o">=</span> <span class="s2">"https://map1.vis.earthdata.nasa.gov/wmts-geo/wmts.cgi"</span>
+<span class="n">__gibs_base_url__</span> <span class="o">=</span> <span class="n">__airs_base_url__</span>
+
+<span class="n">_DEFAULT_TIMEOUT</span> <span class="o">=</span> <span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">60</span><span class="p">)</span>
+<span class="n">_RETRY_STATUSES</span> <span class="o">=</span> <span class="p">(</span><span class="mi">429</span><span class="p">,</span> <span class="mi">500</span><span class="p">,</span> <span class="mi">502</span><span class="p">,</span> <span class="mi">503</span><span class="p">,</span> <span class="mi">504</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="PyEarthDataError">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.PyEarthDataError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">PyEarthDataError</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Raised when a remote data request fails.</span>
+
+<span class="sd">    Wraps ``requests`` exceptions so callers only need to catch one</span>
+<span class="sd">    exception type regardless of the upstream service.</span>
+<span class="sd">    """</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_default_cache_dir</span><span class="p">():</span>
+    <span class="n">base</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"PYEARTHDATA_CACHE_DIR"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">base</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">Path</span><span class="p">(</span><span class="n">base</span><span class="p">)</span>
+    <span class="n">xdg</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"XDG_CACHE_HOME"</span><span class="p">)</span>
+    <span class="n">root</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">xdg</span><span class="p">)</span> <span class="k">if</span> <span class="n">xdg</span> <span class="k">else</span> <span class="n">Path</span><span class="o">.</span><span class="n">home</span><span class="p">()</span> <span class="o">/</span> <span class="s2">".cache"</span>
+    <span class="k">return</span> <span class="n">root</span> <span class="o">/</span> <span class="s2">"pyearthdata"</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_cache_key</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+    <span class="n">items</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">((</span><span class="n">params</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">kv</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">kv</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
+    <span class="n">raw</span> <span class="o">=</span> <span class="n">url</span> <span class="o">+</span> <span class="s2">"?"</span> <span class="o">+</span> <span class="s2">"&amp;"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2">=</span><span class="si">{</span><span class="n">v</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">items</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">(</span><span class="n">raw</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">))</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
+
+
+<div class="viewcode-block" id="Client">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.Client">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">Client</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Reusable HTTP client with pooling, retries and optional cache.</span>
+
+<span class="sd">    :param cache_dir: [path-like or None] Directory for the on-disk</span>
+<span class="sd">        response cache. ``None`` disables caching. Use</span>
+<span class="sd">        ``Client(cache_dir="~/.cache/pyearthdata")`` or set the</span>
+<span class="sd">        ``PYEARTHDATA_CACHE_DIR`` environment variable and call</span>
+<span class="sd">        :func:`get` to enable caching without code changes.</span>
+<span class="sd">    :param timeout: [tuple] ``(connect, read)`` timeout in seconds.</span>
+<span class="sd">    :param max_retries: [integer] Retries on 429/5xx responses.</span>
+<span class="sd">        ``urllib3`` honours the ``Retry-After`` header when present.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        client = Client(cache_dir=".cache")</span>
+<span class="sd">        response = client.get("https://example.org", {"a": "1"})</span>
+<span class="sd">        data = client.get_json("https://example.org", {"a": "1"})</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cache_dir</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="n">_DEFAULT_TIMEOUT</span><span class="p">,</span>
+                 <span class="n">max_retries</span><span class="o">=</span><span class="mi">3</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">timeout</span> <span class="o">=</span> <span class="n">timeout</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">cache_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">cache_dir</span><span class="p">)</span> <span class="k">if</span> <span class="n">cache_dir</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_local</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">local</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_max_retries</span> <span class="o">=</span> <span class="n">max_retries</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_session</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_make_session</span><span class="p">(</span><span class="n">max_retries</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_make_session</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">max_retries</span><span class="p">):</span>
+        <span class="n">session</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">Session</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">Retry</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">retry</span> <span class="o">=</span> <span class="n">Retry</span><span class="p">(</span>
+                <span class="n">total</span><span class="o">=</span><span class="n">max_retries</span><span class="p">,</span>
+                <span class="n">backoff_factor</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
+                <span class="n">status_forcelist</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">_RETRY_STATUSES</span><span class="p">),</span>
+                <span class="n">allowed_methods</span><span class="o">=</span><span class="p">[</span><span class="s2">"GET"</span><span class="p">,</span> <span class="s2">"HEAD"</span><span class="p">],</span>
+                <span class="n">respect_retry_after_header</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="n">adapter</span> <span class="o">=</span> <span class="n">HTTPAdapter</span><span class="p">(</span><span class="n">max_retries</span><span class="o">=</span><span class="n">retry</span><span class="p">,</span> <span class="n">pool_connections</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+                                  <span class="n">pool_maxsize</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>  <span class="c1"># pragma: no cover</span>
+            <span class="n">adapter</span> <span class="o">=</span> <span class="n">HTTPAdapter</span><span class="p">(</span><span class="n">pool_connections</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">pool_maxsize</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">mount</span><span class="p">(</span><span class="s2">"https://"</span><span class="p">,</span> <span class="n">adapter</span><span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">mount</span><span class="p">(</span><span class="s2">"http://"</span><span class="p">,</span> <span class="n">adapter</span><span class="p">)</span>
+        <span class="n">session</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="s2">"User-Agent"</span><span class="p">:</span> <span class="s2">"PyEarthData"</span><span class="p">})</span>
+        <span class="k">return</span> <span class="n">session</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">session</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""The underlying ``requests.Session`` (connection pooled)."""</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_session</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_cache_path</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">cache_dir</span> <span class="o">/</span> <span class="p">(</span><span class="n">_cache_key</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">)</span> <span class="o">+</span> <span class="s2">".bin"</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_meta_path</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">):</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">cache_dir</span> <span class="o">/</span> <span class="p">(</span><span class="n">_cache_key</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">)</span> <span class="o">+</span> <span class="s2">".json"</span><span class="p">)</span>
+
+<div class="viewcode-block" id="Client.get">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.Client.get">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">use_cache</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""GET ``url`` and return a ``requests.Response``.</span>
+
+<span class="sd">        :param url: [string] Request URL.</span>
+<span class="sd">        :param params: [dict or None] Query parameters.</span>
+<span class="sd">        :param timeout: [tuple or None] Override the client timeout.</span>
+<span class="sd">        :param use_cache: [bool] Read/write the disk cache when a</span>
+<span class="sd">            ``cache_dir`` is configured.</span>
+<span class="sd">        :return: ``requests.Response`` with streamed content.</span>
+<span class="sd">        :raises PyEarthDataError: On HTTP or connection failure.</span>
+<span class="sd">        """</span>
+        <span class="n">cache_file</span> <span class="o">=</span> <span class="n">meta_file</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">use_cache</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">cache_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">cache_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cache_path</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">)</span>
+            <span class="n">meta_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_meta_path</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">cache_file</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="n">meta_file</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">meta</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">meta_file</span><span class="o">.</span><span class="n">read_text</span><span class="p">())</span>
+                    <span class="n">cached</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">Response</span><span class="p">()</span>
+                    <span class="n">cached</span><span class="o">.</span><span class="n">status_code</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"status_code"</span><span class="p">,</span> <span class="mi">200</span><span class="p">)</span>
+                    <span class="n">cached</span><span class="o">.</span><span class="n">headers</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"headers"</span><span class="p">,</span> <span class="p">{}))</span>
+                    <span class="n">cached</span><span class="o">.</span><span class="n">_content</span> <span class="o">=</span> <span class="n">cache_file</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">()</span>
+                    <span class="n">cached</span><span class="o">.</span><span class="n">url</span> <span class="o">=</span> <span class="n">url</span>
+                    <span class="k">return</span> <span class="n">cached</span>
+                <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">OSError</span><span class="p">):</span>
+                    <span class="k">pass</span>  <span class="c1"># fall through to a live request</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">out</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_session</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+                <span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="n">params</span><span class="p">,</span> <span class="n">stream</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                <span class="n">timeout</span><span class="o">=</span><span class="n">timeout</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">timeout</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+            <span class="n">out</span><span class="o">.</span><span class="n">raise_for_status</span><span class="p">()</span>
+        <span class="k">except</span> <span class="n">requests</span><span class="o">.</span><span class="n">RequestException</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">PyEarthDataError</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="p">))</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+        <span class="k">if</span> <span class="n">cache_file</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">content</span> <span class="o">=</span> <span class="n">out</span><span class="o">.</span><span class="n">content</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">cache_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+                <span class="n">cache_file</span><span class="o">.</span><span class="n">write_bytes</span><span class="p">(</span><span class="n">content</span><span class="p">)</span>
+                <span class="n">meta_file</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">({</span>
+                    <span class="s2">"status_code"</span><span class="p">:</span> <span class="n">out</span><span class="o">.</span><span class="n">status_code</span><span class="p">,</span>
+                    <span class="s2">"headers"</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="n">out</span><span class="o">.</span><span class="n">headers</span><span class="p">),</span>
+                    <span class="s2">"url"</span><span class="p">:</span> <span class="n">url</span><span class="p">,</span>
+                <span class="p">}))</span>
+                <span class="n">out</span><span class="o">.</span><span class="n">_content</span> <span class="o">=</span> <span class="n">content</span>
+            <span class="k">except</span> <span class="ne">OSError</span><span class="p">:</span>
+                <span class="k">pass</span>  <span class="c1"># caching is best-effort, never fail the request</span>
+        <span class="k">return</span> <span class="n">out</span></div>
+
+
+<div class="viewcode-block" id="Client.get_json">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.Client.get_json">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">get_json</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""GET ``url`` and return the parsed JSON body as a dict.</span>
+
+<span class="sd">        :param url: [string] Request URL.</span>
+<span class="sd">        :param params: [dict or None] Query parameters.</span>
+<span class="sd">        :return: [dict] Parsed JSON response.</span>
+<span class="sd">        :raises PyEarthDataError: On HTTP failure or invalid JSON.</span>
+<span class="sd">        """</span>
+        <span class="n">out</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="n">params</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">out</span><span class="o">.</span><span class="n">json</span><span class="p">()</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">PyEarthDataError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Invalid JSON from </span><span class="si">{</span><span class="n">url</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span></div>
+
+
+<div class="viewcode-block" id="Client.clear_cache">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.Client.clear_cache">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">clear_cache</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Delete every cached response. No-op without a cache dir."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cache_dir</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">cache_dir</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+            <span class="k">return</span>
+        <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">cache_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*"</span><span class="p">):</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">path</span><span class="o">.</span><span class="n">unlink</span><span class="p">()</span>
+            <span class="k">except</span> <span class="ne">OSError</span><span class="p">:</span>
+                <span class="k">pass</span></div>
+</div>
+
+
+
+<span class="n">_default_client</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="n">_default_lock</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_default_client</span><span class="p">():</span>
+    <span class="k">global</span> <span class="n">_default_client</span>
+    <span class="k">if</span> <span class="n">_default_client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">_default_lock</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">_default_client</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">env_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"PYEARTHDATA_CACHE_DIR"</span><span class="p">)</span>
+                <span class="n">_default_client</span> <span class="o">=</span> <span class="n">Client</span><span class="p">(</span><span class="n">cache_dir</span><span class="o">=</span><span class="n">env_dir</span> <span class="ow">or</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">_default_client</span>
+
+
+<div class="viewcode-block" id="get">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.get">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">ctype</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return the response for a GET request (backwards compatible).</span>
+
+<span class="sd">    Thin wrapper over :class:`Client` kept so existing code such as</span>
+<span class="sd">    ``from pyearthdata.utils import get`` keeps working unchanged.</span>
+<span class="sd">    New code should prefer ``Client`` for explicit timeout/cache</span>
+<span class="sd">    control.</span>
+
+<span class="sd">    :param url: [string] Request URL.</span>
+<span class="sd">    :param args: [dict] Query parameters.</span>
+<span class="sd">    :param ctype: [string or None] Expected content type. Kept for</span>
+<span class="sd">        backwards compatibility; the value is not enforced.</span>
+<span class="sd">    :param timeout: [tuple] ``(connect, read)`` timeout in seconds.</span>
+<span class="sd">    :param use_cache: [bool] Use the disk cache when configured via</span>
+<span class="sd">        the ``PYEARTHDATA_CACHE_DIR`` environment variable.</span>
+<span class="sd">    :return: ``requests.Response`` (streamed).</span>
+<span class="sd">    :raises PyEarthDataError: On HTTP or connection failure.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        response = get("https://example.org", {"a": "1"}, "image/png")</span>
+<span class="sd">    """</span>
+    <span class="n">timeout</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"timeout"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="n">use_cache</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"use_cache"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">_get_default_client</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+        <span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="n">args</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="n">timeout</span><span class="p">,</span> <span class="n">use_cache</span><span class="o">=</span><span class="n">use_cache</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="get_json">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.get_json">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_json</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""GET ``url`` and return parsed JSON. See :meth:`Client.get_json`.</span>
+
+<span class="sd">    :param url: [string] Request URL.</span>
+<span class="sd">    :param args: [dict or None] Query parameters.</span>
+<span class="sd">    :return: [dict] Parsed JSON response.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">_get_default_client</span><span class="p">()</span><span class="o">.</span><span class="n">get_json</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">params</span><span class="o">=</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<span class="c1"># -- Validation and date helpers -------------------------------------</span>
+
+<div class="viewcode-block" id="validate_lat_lon">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.validate_lat_lon">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">validate_lat_lon</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Validate a latitude/longitude pair.</span>
+
+<span class="sd">    :param latitude: [float] Latitude in degrees, -90 to 90.</span>
+<span class="sd">    :param longitude: [float] Longitude in degrees, -180 to 180.</span>
+<span class="sd">    :raises ValueError: If either value is out of range.</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">lat</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">latitude</span><span class="p">)</span>
+        <span class="n">lon</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">longitude</span><span class="p">)</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"latitude/longitude must be numbers, got "</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">latitude</span><span class="si">!r}</span><span class="s2">, </span><span class="si">{</span><span class="n">longitude</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="o">-</span><span class="mf">90.0</span> <span class="o">&lt;=</span> <span class="n">lat</span> <span class="o">&lt;=</span> <span class="mf">90.0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"latitude </span><span class="si">{</span><span class="n">lat</span><span class="si">}</span><span class="s2"> out of range [-90, 90]"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="o">-</span><span class="mf">180.0</span> <span class="o">&lt;=</span> <span class="n">lon</span> <span class="o">&lt;=</span> <span class="mf">180.0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"longitude </span><span class="si">{</span><span class="n">lon</span><span class="si">}</span><span class="s2"> out of range [-180, 180]"</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="validate_bbox">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.validate_bbox">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">validate_bbox</span><span class="p">(</span><span class="n">bbox</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Validate a ``(lon_min, lat_min, lon_max, lat_max)`` bounding box.</span>
+
+<span class="sd">    :param bbox: [tuple] Bounding box in degrees.</span>
+<span class="sd">    :return: [tuple] The box as floats ``(lon_min, lat_min, lon_max, lat_max)``.</span>
+<span class="sd">    :raises ValueError: If the box is malformed or inverted.</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">lon_min</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">lat_max</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">bbox</span><span class="p">]</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"bbox must be (lon_min, lat_min, lon_max, lat_max), "</span>
+            <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="n">bbox</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="n">validate_lat_lon</span><span class="p">(</span><span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_min</span><span class="p">)</span>
+    <span class="n">validate_lat_lon</span><span class="p">(</span><span class="n">lat_max</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">lon_min</span> <span class="o">&gt;</span> <span class="n">lon_max</span> <span class="ow">or</span> <span class="n">lat_min</span> <span class="o">&gt;</span> <span class="n">lat_max</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Inverted bounding box: </span><span class="si">{</span><span class="n">bbox</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span><span class="n">lon_min</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">lat_max</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="parse_date">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.parse_date">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">parse_date</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Parse a date from a string, ``date`` or ``datetime``.</span>
+
+<span class="sd">    :param value: [string, date or datetime] ``YYYY-MM-DD``,</span>
+<span class="sd">        ``YYYYMMDD``, a ``datetime.date`` or ``datetime.datetime``.</span>
+<span class="sd">    :return: [datetime.date] The parsed date.</span>
+<span class="sd">    :raises ValueError: If the value cannot be parsed.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">datetime</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span><span class="o">.</span><span class="n">date</span><span class="p">()</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">date</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">value</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+        <span class="n">text</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">datetime</span><span class="o">.</span><span class="n">strptime</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="s2">"%Y%m</span><span class="si">%d</span><span class="s2">"</span><span class="p">)</span><span class="o">.</span><span class="n">date</span><span class="p">()</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Cannot parse date from </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">; "</span>
+                <span class="s2">"expected YYYYMMDD"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="n">text</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+    <span class="k">for</span> <span class="n">fmt</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"%Y-%m-</span><span class="si">%d</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"%Y%m</span><span class="si">%d</span><span class="s2">"</span><span class="p">,</span> <span class="s2">"%Y/%m/</span><span class="si">%d</span><span class="s2">"</span><span class="p">):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">datetime</span><span class="o">.</span><span class="n">strptime</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">fmt</span><span class="p">)</span><span class="o">.</span><span class="n">date</span><span class="p">()</span>
+        <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+            <span class="k">continue</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+        <span class="sa">f</span><span class="s2">"Cannot parse date from </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">; expected YYYY-MM-DD"</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="format_date">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.format_date">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">format_date</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">fmt</span><span class="o">=</span><span class="s2">"%Y-%m-</span><span class="si">%d</span><span class="s2">"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Format a date-like value. See :func:`parse_date` for inputs.</span>
+
+<span class="sd">    :param value: [string, date or datetime] Date to format.</span>
+<span class="sd">    :param fmt: [string] ``strftime`` format string.</span>
+<span class="sd">    :return: [string] Formatted date.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">parse_date</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="n">fmt</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="validate_date_range">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.validate_date_range">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">validate_date_range</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Validate that ``start`` is not after ``end``.</span>
+
+<span class="sd">    :param start: Start date (any :func:`parse_date` input).</span>
+<span class="sd">    :param end: End date (any :func:`parse_date` input).</span>
+<span class="sd">    :return: [tuple] ``(start, end)`` as ``datetime.date`` objects.</span>
+<span class="sd">    :raises ValueError: If ``start`` is after ``end``.</span>
+<span class="sd">    """</span>
+    <span class="n">first</span> <span class="o">=</span> <span class="n">parse_date</span><span class="p">(</span><span class="n">start</span><span class="p">)</span>
+    <span class="n">last</span> <span class="o">=</span> <span class="n">parse_date</span><span class="p">(</span><span class="n">end</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">first</span> <span class="o">&gt;</span> <span class="n">last</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"start </span><span class="si">{</span><span class="n">first</span><span class="si">}</span><span class="s2"> is after end </span><span class="si">{</span><span class="n">last</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">first</span><span class="p">,</span> <span class="n">last</span></div>
+
+
+
+<span class="c1"># -- WMTS tile maths (EPSG:4326) --------------------------------------</span>
+<span class="c1"># The GIBS geographic tiling scheme splits the world into</span>
+<span class="c1"># 2**(z+1) columns and 2**z rows at TileMatrix ``z``, so each tile</span>
+<span class="c1"># spans 180 / 2**z degrees in both directions.</span>
+
+<div class="viewcode-block" id="latlon_to_tile">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.latlon_to_tile">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">latlon_to_tile</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">,</span> <span class="n">tilematrix</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Convert a lat/lon point to a WMTS TileCol/TileRow pair.</span>
+
+<span class="sd">    :param latitude: [float] Latitude in degrees, -90 to 90.</span>
+<span class="sd">    :param longitude: [float] Longitude in degrees, -180 to 180.</span>
+<span class="sd">    :param tilematrix: [integer] WMTS TileMatrix (zoom), 0 or higher.</span>
+<span class="sd">    :return: [tuple] ``(tilecol, tilerow)`` integers.</span>
+<span class="sd">    :raises ValueError: On out-of-range coordinates or zoom.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        tilecol, tilerow = latlon_to_tile(22.0, 77.0, 3)</span>
+<span class="sd">    """</span>
+    <span class="n">validate_lat_lon</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">z</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">tilematrix</span><span class="p">)</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"tilematrix must be an integer, got </span><span class="si">{</span><span class="n">tilematrix</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">if</span> <span class="n">z</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"tilematrix must be &gt;= 0, got </span><span class="si">{</span><span class="n">z</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">n_col</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">**</span> <span class="p">(</span><span class="n">z</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">n_row</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">**</span> <span class="n">z</span>
+    <span class="n">col</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">((</span><span class="nb">float</span><span class="p">(</span><span class="n">longitude</span><span class="p">)</span> <span class="o">+</span> <span class="mf">180.0</span><span class="p">)</span> <span class="o">/</span> <span class="mf">360.0</span> <span class="o">*</span> <span class="n">n_col</span><span class="p">))</span>
+    <span class="n">row</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">((</span><span class="mf">90.0</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">latitude</span><span class="p">))</span> <span class="o">/</span> <span class="mf">180.0</span> <span class="o">*</span> <span class="n">n_row</span><span class="p">))</span>
+    <span class="n">col</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">col</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">n_col</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">row</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">row</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">n_row</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">col</span><span class="p">,</span> <span class="n">row</span></div>
+
+
+
+<div class="viewcode-block" id="tile_bounds">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.tile_bounds">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">tile_bounds</span><span class="p">(</span><span class="n">tilecol</span><span class="p">,</span> <span class="n">tilerow</span><span class="p">,</span> <span class="n">tilematrix</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return the geographic bounds of one WMTS tile.</span>
+
+<span class="sd">    :param tilecol: [integer] Tile column.</span>
+<span class="sd">    :param tilerow: [integer] Tile row.</span>
+<span class="sd">    :param tilematrix: [integer] WMTS TileMatrix (zoom).</span>
+<span class="sd">    :return: [tuple] ``(lon_min, lat_min, lon_max, lat_max)`` degrees.</span>
+<span class="sd">    """</span>
+    <span class="n">z</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">tilematrix</span><span class="p">)</span>
+    <span class="n">n_col</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">**</span> <span class="p">(</span><span class="n">z</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">n_row</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">**</span> <span class="n">z</span>
+    <span class="n">lon_min</span> <span class="o">=</span> <span class="o">-</span><span class="mf">180.0</span> <span class="o">+</span> <span class="nb">float</span><span class="p">(</span><span class="n">tilecol</span><span class="p">)</span> <span class="o">*</span> <span class="mf">360.0</span> <span class="o">/</span> <span class="n">n_col</span>
+    <span class="n">lon_max</span> <span class="o">=</span> <span class="o">-</span><span class="mf">180.0</span> <span class="o">+</span> <span class="nb">float</span><span class="p">(</span><span class="n">tilecol</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="mf">360.0</span> <span class="o">/</span> <span class="n">n_col</span>
+    <span class="n">lat_max</span> <span class="o">=</span> <span class="mf">90.0</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">tilerow</span><span class="p">)</span> <span class="o">*</span> <span class="mf">180.0</span> <span class="o">/</span> <span class="n">n_row</span>
+    <span class="n">lat_min</span> <span class="o">=</span> <span class="mf">90.0</span> <span class="o">-</span> <span class="nb">float</span><span class="p">(</span><span class="n">tilerow</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="mf">180.0</span> <span class="o">/</span> <span class="n">n_row</span>
+    <span class="k">return</span> <span class="p">(</span><span class="n">lon_min</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">lat_max</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="tiles_for_bbox">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.tiles_for_bbox">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">tiles_for_bbox</span><span class="p">(</span><span class="n">bbox</span><span class="p">,</span> <span class="n">tilematrix</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""List every tile covering a bounding box.</span>
+
+<span class="sd">    :param bbox: [tuple] ``(lon_min, lat_min, lon_max, lat_max)``.</span>
+<span class="sd">    :param tilematrix: [integer] WMTS TileMatrix (zoom).</span>
+<span class="sd">    :return: [list] ``[(tilecol, tilerow), ...]`` in row-major order.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        tiles = tiles_for_bbox((76.0, 21.0, 78.0, 23.0), 3)</span>
+<span class="sd">    """</span>
+    <span class="n">lon_min</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">lat_max</span> <span class="o">=</span> <span class="n">validate_bbox</span><span class="p">(</span><span class="n">bbox</span><span class="p">)</span>
+    <span class="n">col_min</span><span class="p">,</span> <span class="n">row_max</span> <span class="o">=</span> <span class="n">latlon_to_tile</span><span class="p">(</span><span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_min</span><span class="p">,</span> <span class="n">tilematrix</span><span class="p">)</span>
+    <span class="n">col_max</span><span class="p">,</span> <span class="n">row_min</span> <span class="o">=</span> <span class="n">latlon_to_tile</span><span class="p">(</span><span class="n">lat_max</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">tilematrix</span><span class="p">)</span>
+    <span class="c1"># latlon_to_tile clamps the far edge into the last tile, which is</span>
+    <span class="c1"># exactly what coverage needs; rows run north to south.</span>
+    <span class="n">tiles</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">row_min</span><span class="p">,</span> <span class="n">row_max</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">col_min</span><span class="p">,</span> <span class="n">col_max</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+            <span class="n">tiles</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">col</span><span class="p">,</span> <span class="n">row</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">tiles</span></div>
+
+
+
+<div class="viewcode-block" id="fetch_concurrently">
+<a class="viewcode-back" href="../../utils.html#pyearthdata.gibs.fetch_concurrently">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">fetch_concurrently</span><span class="p">(</span><span class="n">func</span><span class="p">,</span> <span class="n">items</span><span class="p">,</span> <span class="n">max_workers</span><span class="o">=</span><span class="mi">8</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Run ``func(item)`` for each item in a thread pool.</span>
+
+<span class="sd">    Order of results matches ``items``. Uses only the standard</span>
+<span class="sd">    library so concurrent tile/granule downloads need no extra</span>
+<span class="sd">    dependency.</span>
+
+<span class="sd">    :param func: [callable] Function applied to each item.</span>
+<span class="sd">    :param items: [iterable] Inputs.</span>
+<span class="sd">    :param max_workers: [integer] Maximum worker threads.</span>
+<span class="sd">    :return: [list] Results in input order.</span>
+<span class="sd">    """</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">concurrent.futures</span><span class="w"> </span><span class="kn">import</span> <span class="n">ThreadPoolExecutor</span>
+    <span class="n">items</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">items</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">items</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[]</span>
+    <span class="k">with</span> <span class="n">ThreadPoolExecutor</span><span class="p">(</span><span class="n">max_workers</span><span class="o">=</span><span class="n">max_workers</span><span class="p">)</span> <span class="k">as</span> <span class="n">pool</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">pool</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">func</span><span class="p">,</span> <span class="n">items</span><span class="p">))</span></div>
+
+
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">"Client"</span><span class="p">,</span>
+    <span class="s2">"PyEarthDataError"</span><span class="p">,</span>
+    <span class="s2">"fetch_concurrently"</span><span class="p">,</span>
+    <span class="s2">"format_date"</span><span class="p">,</span>
+    <span class="s2">"get"</span><span class="p">,</span>
+    <span class="s2">"get_json"</span><span class="p">,</span>
+    <span class="s2">"latlon_to_tile"</span><span class="p">,</span>
+    <span class="s2">"parse_date"</span><span class="p">,</span>
+    <span class="s2">"tile_bounds"</span><span class="p">,</span>
+    <span class="s2">"tiles_for_bbox"</span><span class="p">,</span>
+    <span class="s2">"validate_bbox"</span><span class="p">,</span>
+    <span class="s2">"validate_date_range"</span><span class="p">,</span>
+    <span class="s2">"validate_lat_lon"</span><span class="p">,</span>
+<span class="p">]</span>
+
+</pre></div>
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../../index.html">PyEarthData</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../datasets.html">Datasets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../airs.html">AIRS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../power.html">POWER Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../openmeteo.html">Open-Meteo Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../gibs.html">GIBS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../earthdata.html">Earthdata Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../utils.html">Utilities</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../../index.html">Documentation overview</a><ul>
+  <li><a href="../index.html">Module code</a><ul>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2022, Ayush Anand.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>

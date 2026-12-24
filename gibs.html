@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>GIBS Module &#8212; PyEarthData 1.1.1.dev10+ged538b9cc documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
+    <script src="_static/documentation_options.js?v=d7eb7bb2"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Earthdata Module" href="earthdata.html" />
+    <link rel="prev" title="Open-Meteo Module" href="openmeteo.html" />
+   
+  <link rel="stylesheet" href="_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="gibs-module">
+<span id="gibs"></span><h1>GIBS Module<a class="headerlink" href="#gibs-module" title="Link to this heading">¶</a></h1>
+<p>Get Data from any layer served by NASA’s Global Imagery Browse
+Services (GIBS) WMTS endpoint. Use the AIRS module for the curated
+AIRS layer shortcuts; use this module for every other GIBS layer
+and for bounding-box downloads.</p>
+<dl class="py function" id="module-pyearthdata.gibs">
+<dt class="sig sig-object py" id="pyearthdata.gibs.get_tile">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">get_tile</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">layer</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilematrix</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilecol</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilerow</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">format</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'png'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilematrixset</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'EPSG4326_2km'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">base_url</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/gibs.html#get_tile"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.get_tile" title="Link to this definition">¶</a></dt>
+<dd><p>Fetch one WMTS tile for any GIBS layer.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>layer</strong> – [string] GIBS layer identifier, e.g.
+<code class="docutils literal notranslate"><span class="pre">&quot;AIRS_L2_Surface_Air_Temperature_Day&quot;</span></code>. See
+<a class="reference internal" href="#pyearthdata.gibs.list_layers" title="pyearthdata.gibs.list_layers"><code class="xref py py-func docutils literal notranslate"><span class="pre">list_layers()</span></code></a> for discovery.</p></li>
+<li><p><strong>tilematrix</strong> – [integer] WMTS TileMatrix (zoom).</p></li>
+<li><p><strong>tilecol</strong> – [integer] Tile column. See
+<a class="reference internal" href="utils.html#pyearthdata.utils.latlon_to_tile" title="pyearthdata.utils.latlon_to_tile"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.utils.latlon_to_tile()</span></code></a>.</p></li>
+<li><p><strong>tilerow</strong> – [integer] Tile row.</p></li>
+<li><p><strong>date</strong> – [date string] format YYYY-MM-DD. <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>
+objects are also accepted.</p></li>
+<li><p><strong>format</strong> – [string] png/jpeg formats</p></li>
+<li><p><strong>tilematrixset</strong> – [string] WMTS TileMatrixSet name.</p></li>
+<li><p><strong>base_url</strong> – [string or None] WMTS endpoint override.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>A streamed <code class="docutils literal notranslate"><span class="pre">requests.Response</span></code> holding the tile image.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="c1"># tile covering (22N, 77E) at zoom 3</span>
+<span class="n">col</span><span class="p">,</span> <span class="n">row</span> <span class="o">=</span> <span class="n">gibs</span><span class="o">.</span><span class="n">latlon_to_tile</span><span class="p">(</span><span class="mf">22.0</span><span class="p">,</span> <span class="mf">77.0</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+<span class="n">response</span> <span class="o">=</span> <span class="n">gibs</span><span class="o">.</span><span class="n">get_tile</span><span class="p">(</span>
+    <span class="s2">"AIRS_L2_Surface_Air_Temperature_Day"</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="n">col</span><span class="p">,</span> <span class="n">row</span><span class="p">,</span>
+    <span class="s2">"2011-10-08"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.gibs.get_capabilities">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">get_capabilities</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">url</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/gibs.html#get_capabilities"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.get_capabilities" title="Link to this definition">¶</a></dt>
+<dd><p>Fetch and parse the GIBS WMTS GetCapabilities document.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>url</strong> – [string or None] Capabilities URL. Defaults to
+<a class="reference internal" href="#pyearthdata.gibs.CAPABILITIES_URL" title="pyearthdata.gibs.CAPABILITIES_URL"><code class="xref py py-data docutils literal notranslate"><span class="pre">CAPABILITIES_URL</span></code></a>.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] Layer dicts with <code class="docutils literal notranslate"><span class="pre">identifier</span></code>, <code class="docutils literal notranslate"><span class="pre">title</span></code> and
+<code class="docutils literal notranslate"><span class="pre">formats</span></code> keys, in document order.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">layers</span> <span class="o">=</span> <span class="n">gibs</span><span class="o">.</span><span class="n">get_capabilities</span><span class="p">()</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">layers</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"identifier"</span><span class="p">])</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.gibs.list_layers">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">list_layers</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">search</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">url</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/gibs.html#list_layers"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.list_layers" title="Link to this definition">¶</a></dt>
+<dd><p>List GIBS layer identifiers, optionally filtered by text.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>search</strong> – [string or None] Case-insensitive substring
+matched against identifier and title, e.g. <code class="docutils literal notranslate"><span class="pre">&quot;AIRS&quot;</span></code>.</p></li>
+<li><p><strong>url</strong> – [string or None] Capabilities URL override.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] Layer identifier strings.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">names</span> <span class="o">=</span> <span class="n">gibs</span><span class="o">.</span><span class="n">list_layers</span><span class="p">(</span><span class="n">search</span><span class="o">=</span><span class="s2">"temperature"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.gibs.fetch_tiles_for_bbox">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">fetch_tiles_for_bbox</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">layer</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilematrix</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">format</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'png'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilematrixset</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'EPSG4326_2km'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">8</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/gibs.html#fetch_tiles_for_bbox"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.fetch_tiles_for_bbox" title="Link to this definition">¶</a></dt>
+<dd><p>Fetch every tile covering a bounding box, concurrently.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>layer</strong> – [string] GIBS layer identifier.</p></li>
+<li><p><strong>bbox</strong> – [tuple] <code class="docutils literal notranslate"><span class="pre">(lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span> <span class="pre">lat_max)</span></code>.</p></li>
+<li><p><strong>tilematrix</strong> – [integer] WMTS TileMatrix (zoom).</p></li>
+<li><p><strong>date</strong> – [date string] format YYYY-MM-DD.</p></li>
+<li><p><strong>format</strong> – [string] png/jpeg formats</p></li>
+<li><p><strong>tilematrixset</strong> – [string] WMTS TileMatrixSet name.</p></li>
+<li><p><strong>max_workers</strong> – [integer] Download threads.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] Dicts with <code class="docutils literal notranslate"><span class="pre">tilecol</span></code>, <code class="docutils literal notranslate"><span class="pre">tilerow</span></code>, <code class="docutils literal notranslate"><span class="pre">bounds</span></code>
+and <code class="docutils literal notranslate"><span class="pre">response</span></code> keys, in row-major order. Use
+<a class="reference internal" href="#pyearthdata.gibs.stitch_tiles" title="pyearthdata.gibs.stitch_tiles"><code class="xref py py-func docutils literal notranslate"><span class="pre">stitch_tiles()</span></code></a> to mosaic them into one image.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">tiles</span> <span class="o">=</span> <span class="n">gibs</span><span class="o">.</span><span class="n">fetch_tiles_for_bbox</span><span class="p">(</span>
+    <span class="s2">"AIRS_L2_Surface_Air_Temperature_Day"</span><span class="p">,</span>
+    <span class="p">(</span><span class="mf">76.0</span><span class="p">,</span> <span class="mf">21.0</span><span class="p">,</span> <span class="mf">78.0</span><span class="p">,</span> <span class="mf">23.0</span><span class="p">),</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">"2011-10-08"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.gibs.save_tile">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">save_tile</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">response</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/gibs.html#save_tile"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.save_tile" title="Link to this definition">¶</a></dt>
+<dd><p>Write a streamed tile response to a file.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>response</strong> – <code class="docutils literal notranslate"><span class="pre">requests.Response</span></code> from <a class="reference internal" href="#pyearthdata.gibs.get_tile" title="pyearthdata.gibs.get_tile"><code class="xref py py-func docutils literal notranslate"><span class="pre">get_tile()</span></code></a>
+or any <a class="reference internal" href="airs.html#module-pyearthdata.airs" title="pyearthdata.airs"><code class="xref py py-mod docutils literal notranslate"><span class="pre">pyearthdata.airs</span></code></a> function.</p></li>
+<li><p><strong>path</strong> – [string or path-like] Output file path. Parent
+directories are created.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[pathlib.Path] The written file path.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">gibs</span><span class="o">.</span><span class="n">save_tile</span><span class="p">(</span><span class="n">response</span><span class="p">,</span> <span class="s2">"tile.png"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.gibs.stitch_tiles">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">stitch_tiles</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tiles</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/gibs.html#stitch_tiles"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.stitch_tiles" title="Link to this definition">¶</a></dt>
+<dd><p>Mosaic bbox tiles into a single image (needs Pillow).</p>
+<p>Requires the <code class="docutils literal notranslate"><span class="pre">image</span></code> extra:
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">PyEarthData[image]</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>tiles</strong> – [list] Tile dicts from
+<a class="reference internal" href="#pyearthdata.gibs.fetch_tiles_for_bbox" title="pyearthdata.gibs.fetch_tiles_for_bbox"><code class="xref py py-func docutils literal notranslate"><span class="pre">fetch_tiles_for_bbox()</span></code></a> (responses are read in full).</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">PIL.Image.Image</span></code> mosaic in row-major tile order.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">image</span> <span class="o">=</span> <span class="n">gibs</span><span class="o">.</span><span class="n">stitch_tiles</span><span class="p">(</span><span class="n">tiles</span><span class="p">)</span>
+<span class="n">image</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"mosaic.png"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.gibs.latlon_to_tile">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">latlon_to_tile</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">latitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">longitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilematrix</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/utils.html#latlon_to_tile"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.latlon_to_tile" title="Link to this definition">¶</a></dt>
+<dd><p>Convert a lat/lon point to a WMTS TileCol/TileRow pair.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>latitude</strong> – [float] Latitude in degrees, -90 to 90.</p></li>
+<li><p><strong>longitude</strong> – [float] Longitude in degrees, -180 to 180.</p></li>
+<li><p><strong>tilematrix</strong> – [integer] WMTS TileMatrix (zoom), 0 or higher.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[tuple] <code class="docutils literal notranslate"><span class="pre">(tilecol,</span> <span class="pre">tilerow)</span></code> integers.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – On out-of-range coordinates or zoom.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">tilecol</span><span class="p">,</span> <span class="n">tilerow</span> <span class="o">=</span> <span class="n">latlon_to_tile</span><span class="p">(</span><span class="mf">22.0</span><span class="p">,</span> <span class="mf">77.0</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.gibs.tile_bounds">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">tile_bounds</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tilecol</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilerow</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilematrix</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/utils.html#tile_bounds"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.tile_bounds" title="Link to this definition">¶</a></dt>
+<dd><p>Return the geographic bounds of one WMTS tile.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>tilecol</strong> – [integer] Tile column.</p></li>
+<li><p><strong>tilerow</strong> – [integer] Tile row.</p></li>
+<li><p><strong>tilematrix</strong> – [integer] WMTS TileMatrix (zoom).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[tuple] <code class="docutils literal notranslate"><span class="pre">(lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span> <span class="pre">lat_max)</span></code> degrees.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.gibs.tiles_for_bbox">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">tiles_for_bbox</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bbox</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tilematrix</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/utils.html#tiles_for_bbox"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.gibs.tiles_for_bbox" title="Link to this definition">¶</a></dt>
+<dd><p>List every tile covering a bounding box.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>bbox</strong> – [tuple] <code class="docutils literal notranslate"><span class="pre">(lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span> <span class="pre">lat_max)</span></code>.</p></li>
+<li><p><strong>tilematrix</strong> – [integer] WMTS TileMatrix (zoom).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] <code class="docutils literal notranslate"><span class="pre">[(tilecol,</span> <span class="pre">tilerow),</span> <span class="pre">...]</span></code> in row-major order.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">tiles</span> <span class="o">=</span> <span class="n">tiles_for_bbox</span><span class="p">((</span><span class="mf">76.0</span><span class="p">,</span> <span class="mf">21.0</span><span class="p">,</span> <span class="mf">78.0</span><span class="p">,</span> <span class="mf">23.0</span><span class="p">),</span> <span class="mi">3</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.gibs.CAPABILITIES_URL">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.gibs.</span></span><span class="sig-name descname"><span class="pre">CAPABILITIES_URL</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/1.0.0/WMTSCapabilities.xml'</span></span><a class="headerlink" href="#pyearthdata.gibs.CAPABILITIES_URL" title="Link to this definition">¶</a></dt>
+<dd><p>Default WMTS GetCapabilities document (geographic / best layers).</p>
+</dd></dl>
+
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="index.html">PyEarthData</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasets.html">Datasets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="airs.html">AIRS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="power.html">POWER Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="openmeteo.html">Open-Meteo Module</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">GIBS Module</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.get_tile"><code class="docutils literal notranslate"><span class="pre">get_tile()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.get_capabilities"><code class="docutils literal notranslate"><span class="pre">get_capabilities()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.list_layers"><code class="docutils literal notranslate"><span class="pre">list_layers()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.fetch_tiles_for_bbox"><code class="docutils literal notranslate"><span class="pre">fetch_tiles_for_bbox()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.save_tile"><code class="docutils literal notranslate"><span class="pre">save_tile()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.stitch_tiles"><code class="docutils literal notranslate"><span class="pre">stitch_tiles()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.latlon_to_tile"><code class="docutils literal notranslate"><span class="pre">latlon_to_tile()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.tile_bounds"><code class="docutils literal notranslate"><span class="pre">tile_bounds()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.tiles_for_bbox"><code class="docutils literal notranslate"><span class="pre">tiles_for_bbox()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.gibs.CAPABILITIES_URL"><code class="docutils literal notranslate"><span class="pre">CAPABILITIES_URL</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="earthdata.html">Earthdata Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="utils.html">Utilities</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation overview</a><ul>
+      <li>Previous: <a href="openmeteo.html" title="previous chapter">Open-Meteo Module</a></li>
+      <li>Next: <a href="earthdata.html" title="next chapter">Earthdata Module</a></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2022, Ayush Anand.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="_sources/gibs.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>

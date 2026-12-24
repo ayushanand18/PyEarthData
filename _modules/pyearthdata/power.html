@@ -4,13 +4,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>pyearthdata.power &#8212; PyEarthData 4 - Beta documentation</title>
-    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=d1102ebc" />
-    <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=12dfc556" />
-    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=eafc0fe6" />
-    <script src="../../_static/documentation_options.js?v=24b35e57"></script>
-    <script src="../../_static/doctools.js?v=888ff710"></script>
-    <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <title>pyearthdata.power &#8212; PyEarthData 1.1.1.dev10+ged538b9cc documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <script src="../../_static/documentation_options.js?v=d7eb7bb2"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <link rel="index" title="Index" href="../../genindex.html" />
     <link rel="search" title="Search" href="../../search.html" />
    
@@ -31,54 +32,254 @@
           <div class="body" role="main">
             
   <h1>Source code for pyearthdata.power</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;</span>
+<span></span><span class="sd">"""</span>
 <span class="sd">Fetching NASA/POWER CERES/MERRA2 Native Resolution Daily Data</span>
-<span class="sd">&quot;&quot;&quot;</span>
 
-<span class="kn">from</span> <span class="nn">.utils</span> <span class="kn">import</span> <span class="n">get</span>
+<span class="sd">Point and regional time series from the NASA POWER API. Use</span>
+<span class="sd">:func:`point` for one lat/lon, :func:`region` for a bounding box.</span>
+<span class="sd">:func:`get_temp` is kept as a backwards-compatible alias.</span>
+<span class="sd">Convert results with :func:`to_dataframe` (needs the ``dataframe``</span>
+<span class="sd">extra) or keep the parsed JSON dict.</span>
+<span class="sd">"""</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span><span class="n">get_json</span><span class="p">,</span> <span class="n">validate_bbox</span><span class="p">,</span> <span class="n">validate_date_range</span><span class="p">,</span>
+                    <span class="n">validate_lat_lon</span><span class="p">)</span>
+
+<span class="n">_BASE_URL</span> <span class="o">=</span> <span class="s2">"https://power.larc.nasa.gov/api/temporal"</span>
+<span class="n">_TEMPORAL</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"daily"</span><span class="p">,</span> <span class="s2">"hourly"</span><span class="p">,</span> <span class="s2">"monthly"</span><span class="p">,</span> <span class="s2">"climatology"</span><span class="p">)</span>
+<span class="n">_COMMUNITIES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"RE"</span><span class="p">,</span> <span class="s2">"AG"</span><span class="p">,</span> <span class="s2">"SB"</span><span class="p">)</span>
+
+<span class="c1">#: Commonly used POWER parameters. Any parameter documented at</span>
+<span class="c1">#: https://power.larc.nasa.gov/parameters/ may be requested; unknown</span>
+<span class="c1">#: names fail locally so typos do not waste an API call.</span>
+<span class="n">PARAMETERS</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">([</span>
+    <span class="s2">"T2M"</span><span class="p">,</span> <span class="s2">"T2MDEW"</span><span class="p">,</span> <span class="s2">"T2MWET"</span><span class="p">,</span> <span class="s2">"TS"</span><span class="p">,</span> <span class="s2">"T2M_RANGE"</span><span class="p">,</span> <span class="s2">"T2M_MAX"</span><span class="p">,</span> <span class="s2">"T2M_MIN"</span><span class="p">,</span>
+    <span class="s2">"QV2M"</span><span class="p">,</span> <span class="s2">"RH2M"</span><span class="p">,</span> <span class="s2">"PRECTOTCORR"</span><span class="p">,</span> <span class="s2">"PRECTOT"</span><span class="p">,</span> <span class="s2">"SNODP"</span><span class="p">,</span> <span class="s2">"FROST_DAYS"</span><span class="p">,</span>
+    <span class="s2">"PS"</span><span class="p">,</span> <span class="s2">"WS10M"</span><span class="p">,</span> <span class="s2">"WS10M_MAX"</span><span class="p">,</span> <span class="s2">"WS10M_MIN"</span><span class="p">,</span> <span class="s2">"WS10M_RANGE"</span><span class="p">,</span>
+    <span class="s2">"WD10M"</span><span class="p">,</span> <span class="s2">"WS50M"</span><span class="p">,</span> <span class="s2">"WS50M_MAX"</span><span class="p">,</span> <span class="s2">"WS50M_MIN"</span><span class="p">,</span> <span class="s2">"WD50M"</span><span class="p">,</span>
+    <span class="s2">"ALLSKY_SFC_SW_DWN"</span><span class="p">,</span> <span class="s2">"CLRSKY_SFC_SW_DWN"</span><span class="p">,</span> <span class="s2">"ALLSKY_SFC_LW_DWN"</span><span class="p">,</span>
+    <span class="s2">"CLRSKY_SFC_LW_DWN"</span><span class="p">,</span> <span class="s2">"ALLSKY_SFC_PAR_TOT"</span><span class="p">,</span> <span class="s2">"CLRSKY_SFC_PAR_TOT"</span><span class="p">,</span>
+    <span class="s2">"ALLSKY_SFC_UVA"</span><span class="p">,</span> <span class="s2">"ALLSKY_SFC_UVB"</span><span class="p">,</span> <span class="s2">"ALLSKY_SFC_UV_INDEX"</span><span class="p">,</span>
+    <span class="s2">"T2M_MAX"</span><span class="p">,</span> <span class="s2">"EVPTRNS"</span><span class="p">,</span> <span class="s2">"GWETROOT"</span><span class="p">,</span> <span class="s2">"GWETPROF"</span><span class="p">,</span> <span class="s2">"GWETTOP"</span><span class="p">,</span>
+    <span class="s2">"TO3"</span><span class="p">,</span> <span class="s2">"AOD_55"</span><span class="p">,</span> <span class="s2">"PHIS"</span><span class="p">,</span> <span class="s2">"CLOUD_AMT"</span><span class="p">,</span>
+<span class="p">])</span>
+
+<span class="n">_DEFAULT_PARAMETERS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"T2M"</span><span class="p">,</span> <span class="s2">"PRECTOTCORR"</span><span class="p">,</span> <span class="s2">"RH2M"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_normalise_parameters</span><span class="p">(</span><span class="n">parameters</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">parameters</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">_DEFAULT_PARAMETERS</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">parameters</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">p</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">parameters</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span>
+                 <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">parameters</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">names</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"parameters must not be empty"</span><span class="p">)</span>
+    <span class="n">unknown</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">names</span> <span class="k">if</span> <span class="n">n</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">PARAMETERS</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">unknown</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Unknown POWER parameter(s): </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">unknown</span><span class="p">)</span><span class="si">}</span><span class="s2">. "</span>
+            <span class="sa">f</span><span class="s2">"See https://power.larc.nasa.gov/parameters/ for the "</span>
+            <span class="sa">f</span><span class="s2">"full list."</span><span class="p">)</span>
+    <span class="k">return</span> <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">names</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_validate_common</span><span class="p">(</span><span class="n">temporal</span><span class="p">,</span> <span class="n">community</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">temporal</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_TEMPORAL</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"temporal must be one of </span><span class="si">{</span><span class="n">_TEMPORAL</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="n">temporal</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">community</span><span class="p">)</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_COMMUNITIES</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"community must be one of </span><span class="si">{</span><span class="n">_COMMUNITIES</span><span class="si">}</span><span class="s2">, "</span>
+            <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="n">community</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">community</span><span class="p">)</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_api_dates</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">temporal</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return (start, end) strings in the format POWER expects."""</span>
+    <span class="n">first</span><span class="p">,</span> <span class="n">last</span> <span class="o">=</span> <span class="n">validate_date_range</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">temporal</span> <span class="o">==</span> <span class="s2">"monthly"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">first</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%Y%m"</span><span class="p">),</span> <span class="n">last</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%Y%m"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">temporal</span> <span class="o">==</span> <span class="s2">"climatology"</span><span class="p">:</span>
+        <span class="c1"># Climatology uses MMDD ranges; keep the year POWER ignores</span>
+        <span class="c1"># out of the request by sending the documented form.</span>
+        <span class="k">return</span> <span class="n">first</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%m</span><span class="si">%d</span><span class="s2">"</span><span class="p">),</span> <span class="n">last</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%m</span><span class="si">%d</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">first</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%Y%m</span><span class="si">%d</span><span class="s2">"</span><span class="p">),</span> <span class="n">last</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%Y%m</span><span class="si">%d</span><span class="s2">"</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="point">
+<a class="viewcode-back" href="../../power.html#pyearthdata.power.point">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">point</span><span class="p">(</span><span class="n">longitude</span><span class="p">,</span> <span class="n">latitude</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+          <span class="n">community</span><span class="o">=</span><span class="s2">"RE"</span><span class="p">,</span> <span class="n">temporal</span><span class="o">=</span><span class="s2">"daily"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Fetch a time series for one (lat, lon) point from NASA POWER.</span>
+
+<span class="sd">    :param longitude: [Float] Longitude e.g. 77.0000</span>
+<span class="sd">    :param latitude: [Float] Latitude e.g. 22.0000</span>
+<span class="sd">    :param start: Start date. ``YYYYMMDD``, ``YYYY-MM-DD`` or a</span>
+<span class="sd">        ``datetime.date``. Monthly requests use year-month precision.</span>
+<span class="sd">    :param end: End date, same formats as ``start``.</span>
+<span class="sd">    :param parameters: [string, list or None] POWER parameter names,</span>
+<span class="sd">        comma-separated or a list, e.g. ``["T2M", "RH2M"]``. Defaults</span>
+<span class="sd">        to T2M, PRECTOTCORR, RH2M. See :data:`PARAMETERS`.</span>
+<span class="sd">    :param community: [string] POWER community: RE, AG or SB.</span>
+<span class="sd">    :param temporal: [string] One of daily, hourly, monthly,</span>
+<span class="sd">        climatology.</span>
+<span class="sd">    :return: [dict] Parsed JSON response from the POWER API. Use</span>
+<span class="sd">        :func:`to_dataframe` for a tabular view.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        res = power.point(77, 22, "2014-12-01", "2014-12-05",</span>
+<span class="sd">                          parameters=["T2M", "RH2M"])</span>
+<span class="sd">        frame = power.to_dataframe(res)</span>
+<span class="sd">    """</span>
+    <span class="n">validate_lat_lon</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">)</span>
+    <span class="n">community</span> <span class="o">=</span> <span class="n">_validate_common</span><span class="p">(</span><span class="n">temporal</span><span class="p">,</span> <span class="n">community</span><span class="p">)</span>
+    <span class="n">start_s</span><span class="p">,</span> <span class="n">end_s</span> <span class="o">=</span> <span class="n">_api_dates</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">temporal</span><span class="p">)</span>
+    <span class="n">args</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"parameters"</span><span class="p">:</span> <span class="n">_normalise_parameters</span><span class="p">(</span><span class="n">parameters</span><span class="p">),</span>
+        <span class="s2">"community"</span><span class="p">:</span> <span class="n">community</span><span class="p">,</span>
+        <span class="s2">"longitude"</span><span class="p">:</span> <span class="n">longitude</span><span class="p">,</span>
+        <span class="s2">"latitude"</span><span class="p">:</span> <span class="n">latitude</span><span class="p">,</span>
+        <span class="s2">"start"</span><span class="p">:</span> <span class="n">start_s</span><span class="p">,</span>
+        <span class="s2">"end"</span><span class="p">:</span> <span class="n">end_s</span><span class="p">,</span>
+        <span class="s2">"format"</span><span class="p">:</span> <span class="s2">"JSON"</span><span class="p">,</span>
+        <span class="s2">"user"</span><span class="p">:</span> <span class="s2">"DAV"</span><span class="p">,</span>
+    <span class="p">}</span>
+    <span class="n">url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_BASE_URL</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">temporal</span><span class="si">}</span><span class="s2">/point"</span>
+    <span class="k">return</span> <span class="n">get_json</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="region">
+<a class="viewcode-back" href="../../power.html#pyearthdata.power.region">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">region</span><span class="p">(</span><span class="n">bbox</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">parameters</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">community</span><span class="o">=</span><span class="s2">"RE"</span><span class="p">,</span>
+           <span class="n">temporal</span><span class="o">=</span><span class="s2">"daily"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Fetch a gridded time series for a bounding box from NASA POWER.</span>
+
+<span class="sd">    :param bbox: [tuple] ``(lon_min, lat_min, lon_max, lat_max)``</span>
+<span class="sd">        in degrees.</span>
+<span class="sd">    :param start: Start date, as in :func:`point`.</span>
+<span class="sd">    :param end: End date, as in :func:`point`.</span>
+<span class="sd">    :param parameters: POWER parameters, as in :func:`point`.</span>
+<span class="sd">    :param community: [string] POWER community: RE, AG or SB.</span>
+<span class="sd">    :param temporal: [string] One of daily, hourly, monthly,</span>
+<span class="sd">        climatology. Regional hourly requests are not offered by</span>
+<span class="sd">        POWER and will fail at the API.</span>
+<span class="sd">    :return: [dict] Parsed JSON response from the POWER API.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        res = power.region((76.0, 21.0, 78.0, 23.0),</span>
+<span class="sd">                           "2014-12-01", "2014-12-05")</span>
+<span class="sd">    """</span>
+    <span class="n">lon_min</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">lat_max</span> <span class="o">=</span> <span class="n">validate_bbox</span><span class="p">(</span><span class="n">bbox</span><span class="p">)</span>
+    <span class="n">community</span> <span class="o">=</span> <span class="n">_validate_common</span><span class="p">(</span><span class="n">temporal</span><span class="p">,</span> <span class="n">community</span><span class="p">)</span>
+    <span class="n">start_s</span><span class="p">,</span> <span class="n">end_s</span> <span class="o">=</span> <span class="n">_api_dates</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">temporal</span><span class="p">)</span>
+    <span class="n">args</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"parameters"</span><span class="p">:</span> <span class="n">_normalise_parameters</span><span class="p">(</span><span class="n">parameters</span><span class="p">),</span>
+        <span class="s2">"community"</span><span class="p">:</span> <span class="n">community</span><span class="p">,</span>
+        <span class="s2">"latitude-min"</span><span class="p">:</span> <span class="n">lat_min</span><span class="p">,</span>
+        <span class="s2">"latitude-max"</span><span class="p">:</span> <span class="n">lat_max</span><span class="p">,</span>
+        <span class="s2">"longitude-min"</span><span class="p">:</span> <span class="n">lon_min</span><span class="p">,</span>
+        <span class="s2">"longitude-max"</span><span class="p">:</span> <span class="n">lon_max</span><span class="p">,</span>
+        <span class="s2">"start"</span><span class="p">:</span> <span class="n">start_s</span><span class="p">,</span>
+        <span class="s2">"end"</span><span class="p">:</span> <span class="n">end_s</span><span class="p">,</span>
+        <span class="s2">"format"</span><span class="p">:</span> <span class="s2">"JSON"</span><span class="p">,</span>
+        <span class="s2">"user"</span><span class="p">:</span> <span class="s2">"DAV"</span><span class="p">,</span>
+    <span class="p">}</span>
+    <span class="n">url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_BASE_URL</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">temporal</span><span class="si">}</span><span class="s2">/regional"</span>
+    <span class="k">return</span> <span class="n">get_json</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="to_dataframe">
+<a class="viewcode-back" href="../../power.html#pyearthdata.power.to_dataframe">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">to_dataframe</span><span class="p">(</span><span class="n">data</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Convert a POWER point response to a pandas DataFrame.</span>
+
+<span class="sd">    Requires the ``dataframe`` extra:</span>
+<span class="sd">    ``pip install PyEarthData[dataframe]``.</span>
+
+<span class="sd">    :param data: [dict] Response dict from :func:`point`.</span>
+<span class="sd">    :return: ``pandas.DataFrame`` indexed by date, one column per</span>
+<span class="sd">        parameter.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        frame = power.to_dataframe(power.point(77, 22,</span>
+<span class="sd">                                    "2014-12-01", "2014-12-05"))</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+            <span class="s2">"to_dataframe() needs pandas. Install it with "</span>
+            <span class="s2">"pip install PyEarthData[dataframe]"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">series</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="s2">"properties"</span><span class="p">][</span><span class="s2">"parameter"</span><span class="p">]</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">KeyError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"data is not a POWER point response: missing "</span>
+            <span class="s2">"properties.parameter"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">series</span><span class="p">)</span>
+    <span class="n">frame</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"date"</span>
+    <span class="c1"># POWER dates are YYYYMMDD strings; parse them when possible.</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">frame</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">frame</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s2">"%Y%m</span><span class="si">%d</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">):</span>
+        <span class="k">pass</span>
+    <span class="k">return</span> <span class="n">frame</span><span class="o">.</span><span class="n">sort_index</span><span class="p">()</span></div>
+
+
 
 <div class="viewcode-block" id="get_temp">
 <a class="viewcode-back" href="../../power.html#pyearthdata.power.get_temp">[docs]</a>
-<span class="k">def</span> <span class="nf">get_temp</span><span class="p">(</span><span class="n">longitude</span><span class="p">,</span> <span class="n">latitude</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_temp</span><span class="p">(</span><span class="n">longitude</span><span class="p">,</span> <span class="n">latitude</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Fetch temperature data at a specific date and (lat, lon) pair</span>
-<span class="sd">    </span>
+
+<span class="sd">    .. deprecated::</span>
+<span class="sd">        Use :func:`point` with explicit ``parameters`` instead.</span>
+<span class="sd">        ``get_temp`` keeps the original parameter set</span>
+<span class="sd">        (QV2M, RH2M, PRECTOTCORR) for backwards compatibility.</span>
+
 <span class="sd">    :param longitude: [Float] Longitude e.g. 77.0000</span>
 <span class="sd">    :param latitude: [Float] Latitude</span>
 <span class="sd">    :param start: [Integer] Start date. format YYYYMMDD</span>
 <span class="sd">    :param end: [Integer] End Date. format YYYYMMDD</span>
 
-<span class="sd">    :return: An Image</span>
+<span class="sd">    :return: [dict] Parsed JSON response from the POWER API.</span>
 
 <span class="sd">    Usage::</span>
-<span class="sd">    </span>
-<span class="sd">        # from PyEarthData import power</span>
-<span class="sd">        res = power.get_temp(77,22,20141201,20141205)</span>
-<span class="sd">        print(res)</span>
-<span class="sd">        print(res[&quot;geometry&quot;])</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">args</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">&quot;parameters&quot;</span><span class="p">:</span><span class="s2">&quot;QV2M,RH2M,PRECTOTCORR&quot;</span><span class="p">,</span>
-        <span class="s2">&quot;community&quot;</span><span class="p">:</span><span class="s2">&quot;RE&quot;</span><span class="p">,</span>
-        <span class="s2">&quot;longitude&quot;</span><span class="p">:</span><span class="n">longitude</span><span class="p">,</span>
-        <span class="s2">&quot;latitude&quot;</span><span class="p">:</span><span class="n">latitude</span><span class="p">,</span>
-        <span class="s2">&quot;start&quot;</span><span class="p">:</span><span class="n">start</span><span class="p">,</span>
-        <span class="s2">&quot;end&quot;</span><span class="p">:</span><span class="n">end</span><span class="p">,</span>
-        <span class="s2">&quot;format&quot;</span><span class="p">:</span><span class="s2">&quot;JSON&quot;</span><span class="p">,</span>
-        <span class="s2">&quot;user&quot;</span><span class="p">:</span><span class="s2">&quot;DAV&quot;</span><span class="p">,</span>
-    <span class="p">}</span>
-    <span class="n">url</span> <span class="o">=</span> <span class="s2">&quot;https://power.larc.nasa.gov/api/temporal/daily/point&quot;</span>
-    <span class="n">out</span> <span class="o">=</span> <span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="s2">&quot;application/json&quot;</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-    
-    <span class="k">return</span> <span class="n">out</span><span class="o">.</span><span class="n">json</span><span class="p">()</span></div>
 
+<span class="sd">        res = power.get_temp(77, 22, 20141201, 20141205)</span>
+<span class="sd">        print(res["geometry"])</span>
+<span class="sd">    """</span>
+    <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+        <span class="s2">"power.get_temp() is deprecated; use power.point() with "</span>
+        <span class="s2">"explicit parameters instead."</span><span class="p">,</span>
+        <span class="ne">DeprecationWarning</span><span class="p">,</span> <span class="n">stacklevel</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">point</span><span class="p">(</span><span class="n">longitude</span><span class="p">,</span> <span class="n">latitude</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span>
+                 <span class="n">parameters</span><span class="o">=</span><span class="p">[</span><span class="s2">"QV2M"</span><span class="p">,</span> <span class="s2">"RH2M"</span><span class="p">,</span> <span class="s2">"PRECTOTCORR"</span><span class="p">],</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"PARAMETERS"</span><span class="p">,</span> <span class="s2">"get_temp"</span><span class="p">,</span> <span class="s2">"point"</span><span class="p">,</span> <span class="s2">"region"</span><span class="p">,</span> <span class="s2">"to_dataframe"</span><span class="p">]</span>
 </pre></div>
 
           </div>
           
         </div>
       </div>
-      <div class="sphinxsidebar" role="navigation" aria-label="main navigation">
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
         <div class="sphinxsidebarwrapper">
 <h1 class="logo"><a href="../../index.html">PyEarthData</a></h1>
 
@@ -89,10 +290,27 @@
 
 
 
-<h3>Navigation</h3>
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
 <ul>
+<li class="toctree-l1"><a class="reference internal" href="../../guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../datasets.html">Datasets</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../airs.html">AIRS Module</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../power.html">POWER Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../openmeteo.html">Open-Meteo Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../gibs.html">GIBS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../earthdata.html">Earthdata Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../utils.html">Utilities</a></li>
 </ul>
 
 <div class="relations">
@@ -104,16 +322,6 @@
   </ul></li>
 </ul>
 </div>
-<div id="searchbox" style="display: none" role="search">
-  <h3 id="searchlabel">Quick search</h3>
-    <div class="searchformwrapper">
-    <form class="search" action="../../search.html" method="get">
-      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"/>
-      <input type="submit" value="Go" />
-    </form>
-    </div>
-</div>
-<script>document.getElementById('searchbox').style.display = "block"</script>
 
 
 
@@ -130,8 +338,8 @@
       &#169;2022, Ayush Anand.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 7.2.6</a>
-      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 0.7.16</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>
 

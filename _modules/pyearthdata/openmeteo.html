@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>pyearthdata.openmeteo &#8212; PyEarthData 1.1.1.dev10+ged538b9cc documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <script src="../../_static/documentation_options.js?v=d7eb7bb2"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+   
+  <link rel="stylesheet" href="../../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <h1>Source code for pyearthdata.openmeteo</h1><div class="highlight"><pre>
+<span></span><span class="sd">"""</span>
+<span class="sd">Open-Meteo module: forecast, history and air quality with no API key</span>
+
+<span class="sd">Wraps the free Open-Meteo APIs (https://open-meteo.com). No account</span>
+<span class="sd">or API key is needed for non-commercial use. ``forecast`` returns</span>
+<span class="sd">model forecasts, ``historical`` (alias ``archive``) returns ERA5</span>
+<span class="sd">reanalysis back to 1940, and ``air_quality`` returns CAMS pollutant</span>
+<span class="sd">and pollen series. Convert any result with :func:`to_dataframe`.</span>
+<span class="sd">"""</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span><span class="n">format_date</span><span class="p">,</span> <span class="n">get_json</span><span class="p">,</span> <span class="n">validate_date_range</span><span class="p">,</span>
+                    <span class="n">validate_lat_lon</span><span class="p">)</span>
+
+<span class="n">_FORECAST_URL</span> <span class="o">=</span> <span class="s2">"https://api.open-meteo.com/v1/forecast"</span>
+<span class="n">_ARCHIVE_URL</span> <span class="o">=</span> <span class="s2">"https://archive-api.open-meteo.com/v1/archive"</span>
+<span class="n">_AIR_QUALITY_URL</span> <span class="o">=</span> <span class="s2">"https://air-quality-api.open-meteo.com/v1/air-quality"</span>
+
+<span class="c1">#: Hourly variables accepted by the forecast and archive APIs.</span>
+<span class="n">HOURLY_VARIABLES</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">([</span>
+    <span class="s2">"temperature_2m"</span><span class="p">,</span> <span class="s2">"relative_humidity_2m"</span><span class="p">,</span> <span class="s2">"dew_point_2m"</span><span class="p">,</span>
+    <span class="s2">"apparent_temperature"</span><span class="p">,</span> <span class="s2">"precipitation_probability"</span><span class="p">,</span>
+    <span class="s2">"precipitation"</span><span class="p">,</span> <span class="s2">"rain"</span><span class="p">,</span> <span class="s2">"showers"</span><span class="p">,</span> <span class="s2">"snowfall"</span><span class="p">,</span> <span class="s2">"snow_depth"</span><span class="p">,</span>
+    <span class="s2">"weather_code"</span><span class="p">,</span> <span class="s2">"pressure_msl"</span><span class="p">,</span> <span class="s2">"surface_pressure"</span><span class="p">,</span>
+    <span class="s2">"cloud_cover"</span><span class="p">,</span> <span class="s2">"cloud_cover_low"</span><span class="p">,</span> <span class="s2">"cloud_cover_mid"</span><span class="p">,</span>
+    <span class="s2">"cloud_cover_high"</span><span class="p">,</span> <span class="s2">"visibility"</span><span class="p">,</span> <span class="s2">"evapotranspiration"</span><span class="p">,</span>
+    <span class="s2">"et0_fao_evapotranspiration"</span><span class="p">,</span> <span class="s2">"vapour_pressure_deficit"</span><span class="p">,</span>
+    <span class="s2">"wind_speed_10m"</span><span class="p">,</span> <span class="s2">"wind_speed_80m"</span><span class="p">,</span> <span class="s2">"wind_speed_120m"</span><span class="p">,</span>
+    <span class="s2">"wind_speed_180m"</span><span class="p">,</span> <span class="s2">"wind_direction_10m"</span><span class="p">,</span> <span class="s2">"wind_direction_80m"</span><span class="p">,</span>
+    <span class="s2">"wind_direction_120m"</span><span class="p">,</span> <span class="s2">"wind_direction_180m"</span><span class="p">,</span> <span class="s2">"wind_gusts_10m"</span><span class="p">,</span>
+    <span class="s2">"temperature_80m"</span><span class="p">,</span> <span class="s2">"temperature_120m"</span><span class="p">,</span> <span class="s2">"temperature_180m"</span><span class="p">,</span>
+    <span class="s2">"soil_temperature_0cm"</span><span class="p">,</span> <span class="s2">"soil_temperature_6cm"</span><span class="p">,</span>
+    <span class="s2">"soil_temperature_18cm"</span><span class="p">,</span> <span class="s2">"soil_temperature_54cm"</span><span class="p">,</span>
+    <span class="s2">"soil_moisture_0_to_1cm"</span><span class="p">,</span> <span class="s2">"soil_moisture_1_to_3cm"</span><span class="p">,</span>
+    <span class="s2">"soil_moisture_3_to_9cm"</span><span class="p">,</span> <span class="s2">"soil_moisture_9_to_27cm"</span><span class="p">,</span>
+    <span class="s2">"soil_moisture_27_to_81cm"</span><span class="p">,</span> <span class="s2">"uv_index"</span><span class="p">,</span> <span class="s2">"uv_index_clear_sky"</span><span class="p">,</span>
+    <span class="s2">"is_day"</span><span class="p">,</span> <span class="s2">"sunshine_duration"</span><span class="p">,</span> <span class="s2">"wet_bulb_temperature_2m"</span><span class="p">,</span>
+    <span class="s2">"total_column_integrated_water_vapour"</span><span class="p">,</span> <span class="s2">"cape"</span><span class="p">,</span> <span class="s2">"lifted_index"</span><span class="p">,</span>
+    <span class="s2">"convective_inhibition"</span><span class="p">,</span> <span class="s2">"freezing_level_height"</span><span class="p">,</span>
+    <span class="s2">"boundary_layer_height"</span><span class="p">,</span> <span class="s2">"shortwave_radiation"</span><span class="p">,</span>
+    <span class="s2">"direct_radiation"</span><span class="p">,</span> <span class="s2">"diffuse_radiation"</span><span class="p">,</span>
+    <span class="s2">"direct_normal_irradiance"</span><span class="p">,</span> <span class="s2">"global_tilted_irradiance"</span><span class="p">,</span>
+    <span class="s2">"terrestrial_radiation"</span><span class="p">,</span>
+<span class="p">])</span>
+
+<span class="c1">#: Daily variables accepted by the forecast and archive APIs.</span>
+<span class="n">DAILY_VARIABLES</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">([</span>
+    <span class="s2">"weather_code"</span><span class="p">,</span> <span class="s2">"temperature_2m_max"</span><span class="p">,</span> <span class="s2">"temperature_2m_min"</span><span class="p">,</span>
+    <span class="s2">"temperature_2m_mean"</span><span class="p">,</span> <span class="s2">"apparent_temperature_max"</span><span class="p">,</span>
+    <span class="s2">"apparent_temperature_min"</span><span class="p">,</span> <span class="s2">"sunrise"</span><span class="p">,</span> <span class="s2">"sunset"</span><span class="p">,</span>
+    <span class="s2">"daylight_duration"</span><span class="p">,</span> <span class="s2">"sunshine_duration"</span><span class="p">,</span> <span class="s2">"uv_index_max"</span><span class="p">,</span>
+    <span class="s2">"uv_index_clear_sky_max"</span><span class="p">,</span> <span class="s2">"precipitation_sum"</span><span class="p">,</span> <span class="s2">"rain_sum"</span><span class="p">,</span>
+    <span class="s2">"showers_sum"</span><span class="p">,</span> <span class="s2">"snowfall_sum"</span><span class="p">,</span> <span class="s2">"precipitation_hours"</span><span class="p">,</span>
+    <span class="s2">"precipitation_probability_max"</span><span class="p">,</span> <span class="s2">"wind_speed_10m_max"</span><span class="p">,</span>
+    <span class="s2">"wind_gusts_10m_max"</span><span class="p">,</span> <span class="s2">"wind_direction_10m_dominant"</span><span class="p">,</span>
+    <span class="s2">"shortwave_radiation_sum"</span><span class="p">,</span> <span class="s2">"et0_fao_evapotranspiration"</span><span class="p">,</span>
+<span class="p">])</span>
+
+<span class="c1">#: Hourly variables accepted by the air-quality API.</span>
+<span class="n">AIR_QUALITY_VARIABLES</span> <span class="o">=</span> <span class="nb">frozenset</span><span class="p">([</span>
+    <span class="s2">"pm10"</span><span class="p">,</span> <span class="s2">"pm2_5"</span><span class="p">,</span> <span class="s2">"carbon_monoxide"</span><span class="p">,</span> <span class="s2">"carbon_dioxide"</span><span class="p">,</span>
+    <span class="s2">"nitrogen_dioxide"</span><span class="p">,</span> <span class="s2">"sulphur_dioxide"</span><span class="p">,</span> <span class="s2">"ozone"</span><span class="p">,</span>
+    <span class="s2">"aerosol_optical_depth"</span><span class="p">,</span> <span class="s2">"dust"</span><span class="p">,</span> <span class="s2">"uv_index"</span><span class="p">,</span>
+    <span class="s2">"uv_index_clear_sky"</span><span class="p">,</span> <span class="s2">"ammonia"</span><span class="p">,</span> <span class="s2">"methane"</span><span class="p">,</span>
+    <span class="s2">"alder_pollen"</span><span class="p">,</span> <span class="s2">"birch_pollen"</span><span class="p">,</span> <span class="s2">"grass_pollen"</span><span class="p">,</span>
+    <span class="s2">"mugwort_pollen"</span><span class="p">,</span> <span class="s2">"olive_pollen"</span><span class="p">,</span> <span class="s2">"ragweed_pollen"</span><span class="p">,</span>
+    <span class="s2">"european_aqi"</span><span class="p">,</span> <span class="s2">"us_aqi"</span><span class="p">,</span>
+<span class="p">])</span>
+
+<span class="n">_DEFAULT_HOURLY</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"temperature_2m"</span><span class="p">,</span> <span class="s2">"relative_humidity_2m"</span><span class="p">,</span>
+                   <span class="s2">"precipitation"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_join_variables</span><span class="p">(</span><span class="n">variables</span><span class="p">,</span> <span class="n">allowed</span><span class="p">,</span> <span class="n">kind</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Validate and comma-join a variable selection."""</span>
+    <span class="k">if</span> <span class="n">variables</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">variables</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">v</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">variables</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">v</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">v</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">variables</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">names</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2"> variables must not be empty"</span><span class="p">)</span>
+    <span class="n">unknown</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">names</span> <span class="k">if</span> <span class="n">n</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">allowed</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">unknown</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Unknown </span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2"> variable(s): </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">unknown</span><span class="p">)</span><span class="si">}</span><span class="s2">. "</span>
+            <span class="sa">f</span><span class="s2">"See https://open-meteo.com/en/docs for valid names."</span><span class="p">)</span>
+    <span class="k">return</span> <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">names</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_base_args</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">,</span> <span class="n">hourly</span><span class="p">,</span> <span class="n">daily</span><span class="p">,</span> <span class="n">hourly_allowed</span><span class="p">,</span>
+               <span class="n">timezone</span><span class="p">):</span>
+    <span class="n">validate_lat_lon</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">)</span>
+    <span class="n">args</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"latitude"</span><span class="p">:</span> <span class="n">latitude</span><span class="p">,</span> <span class="s2">"longitude"</span><span class="p">:</span> <span class="n">longitude</span><span class="p">,</span>
+            <span class="s2">"timezone"</span><span class="p">:</span> <span class="n">timezone</span><span class="p">}</span>
+    <span class="n">joined</span> <span class="o">=</span> <span class="n">_join_variables</span><span class="p">(</span><span class="n">hourly</span><span class="p">,</span> <span class="n">hourly_allowed</span><span class="p">,</span> <span class="s2">"hourly"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">joined</span><span class="p">:</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"hourly"</span><span class="p">]</span> <span class="o">=</span> <span class="n">joined</span>
+    <span class="n">joined_daily</span> <span class="o">=</span> <span class="n">_join_variables</span><span class="p">(</span><span class="n">daily</span><span class="p">,</span> <span class="n">DAILY_VARIABLES</span><span class="p">,</span> <span class="s2">"daily"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">joined_daily</span><span class="p">:</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"daily"</span><span class="p">]</span> <span class="o">=</span> <span class="n">joined_daily</span>
+    <span class="k">return</span> <span class="n">args</span>
+
+
+<div class="viewcode-block" id="forecast">
+<a class="viewcode-back" href="../../openmeteo.html#pyearthdata.openmeteo.forecast">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">forecast</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">,</span> <span class="n">hourly</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">daily</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+             <span class="n">start_date</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">end_date</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">forecast_days</span><span class="o">=</span><span class="mi">7</span><span class="p">,</span>
+             <span class="n">past_days</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">timezone</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Fetch a weather forecast for one point from Open-Meteo.</span>
+
+<span class="sd">    :param latitude: [Float] Latitude in degrees, -90 to 90.</span>
+<span class="sd">    :param longitude: [Float] Longitude in degrees, -180 to 180.</span>
+<span class="sd">    :param hourly: [string, list or None] Hourly variables, e.g.</span>
+<span class="sd">        ``["temperature_2m", "precipitation"]``. Defaults to</span>
+<span class="sd">        temperature, humidity and precipitation. See</span>
+<span class="sd">        :data:`HOURLY_VARIABLES`.</span>
+<span class="sd">    :param daily: [string, list or None] Daily variables. See</span>
+<span class="sd">        :data:`DAILY_VARIABLES`.</span>
+<span class="sd">    :param start_date: [date or None] First forecast date</span>
+<span class="sd">        (YYYY-MM-DD). Overrides ``forecast_days`` windowing.</span>
+<span class="sd">    :param end_date: [date or None] Last forecast date.</span>
+<span class="sd">    :param forecast_days: [integer] Forecast length in days (1-16)</span>
+<span class="sd">        when no explicit dates are given.</span>
+<span class="sd">    :param past_days: [integer] Days of past forecast to include.</span>
+<span class="sd">    :param timezone: [string] IANA timezone or ``"auto"``.</span>
+<span class="sd">    :return: [dict] Parsed JSON response. Use :func:`to_dataframe`.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        res = openmeteo.forecast(22.0, 77.0,</span>
+<span class="sd">                                 hourly=["temperature_2m"])</span>
+<span class="sd">        frame = openmeteo.to_dataframe(res)</span>
+<span class="sd">    """</span>
+    <span class="n">args</span> <span class="o">=</span> <span class="n">_base_args</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">,</span>
+                      <span class="n">hourly</span> <span class="k">if</span> <span class="n">hourly</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_DEFAULT_HOURLY</span><span class="p">,</span>
+                      <span class="n">daily</span><span class="p">,</span> <span class="n">HOURLY_VARIABLES</span><span class="p">,</span> <span class="n">timezone</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">start_date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">end_date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">start_date</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">end_date</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"start_date and end_date must be given together"</span><span class="p">)</span>
+        <span class="n">validate_date_range</span><span class="p">(</span><span class="n">start_date</span><span class="p">,</span> <span class="n">end_date</span><span class="p">)</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"start_date"</span><span class="p">]</span> <span class="o">=</span> <span class="n">format_date</span><span class="p">(</span><span class="n">start_date</span><span class="p">)</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"end_date"</span><span class="p">]</span> <span class="o">=</span> <span class="n">format_date</span><span class="p">(</span><span class="n">end_date</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"forecast_days"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">forecast_days</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">past_days</span><span class="p">:</span>
+            <span class="n">args</span><span class="p">[</span><span class="s2">"past_days"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">past_days</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">get_json</span><span class="p">(</span><span class="n">_FORECAST_URL</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="historical">
+<a class="viewcode-back" href="../../openmeteo.html#pyearthdata.openmeteo.historical">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">historical</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">,</span> <span class="n">start_date</span><span class="p">,</span> <span class="n">end_date</span><span class="p">,</span> <span class="n">hourly</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+               <span class="n">daily</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">timezone</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Fetch ERA5 historical weather for one point from Open-Meteo.</span>
+
+<span class="sd">    Data come from the ERA5/ERA5-Land reanalysis archive (1940 to</span>
+<span class="sd">    present) served by the Open-Meteo Historical Weather API.</span>
+
+<span class="sd">    :param latitude: [Float] Latitude in degrees, -90 to 90.</span>
+<span class="sd">    :param longitude: [Float] Longitude in degrees, -180 to 180.</span>
+<span class="sd">    :param start_date: First date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param end_date: Last date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param hourly: Hourly variables, as in :func:`forecast`.</span>
+<span class="sd">    :param daily: Daily variables, as in :func:`forecast`.</span>
+<span class="sd">    :param timezone: [string] IANA timezone or ``"auto"``.</span>
+<span class="sd">    :return: [dict] Parsed JSON response. Use :func:`to_dataframe`.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        res = openmeteo.historical(22.0, 77.0, "2014-12-01",</span>
+<span class="sd">                                   "2014-12-05",</span>
+<span class="sd">                                   hourly=["temperature_2m"])</span>
+<span class="sd">    """</span>
+    <span class="n">validate_date_range</span><span class="p">(</span><span class="n">start_date</span><span class="p">,</span> <span class="n">end_date</span><span class="p">)</span>
+    <span class="n">args</span> <span class="o">=</span> <span class="n">_base_args</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">,</span>
+                      <span class="n">hourly</span> <span class="k">if</span> <span class="n">hourly</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_DEFAULT_HOURLY</span><span class="p">,</span>
+                      <span class="n">daily</span><span class="p">,</span> <span class="n">HOURLY_VARIABLES</span><span class="p">,</span> <span class="n">timezone</span><span class="p">)</span>
+    <span class="n">args</span><span class="p">[</span><span class="s2">"start_date"</span><span class="p">]</span> <span class="o">=</span> <span class="n">format_date</span><span class="p">(</span><span class="n">start_date</span><span class="p">)</span>
+    <span class="n">args</span><span class="p">[</span><span class="s2">"end_date"</span><span class="p">]</span> <span class="o">=</span> <span class="n">format_date</span><span class="p">(</span><span class="n">end_date</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">get_json</span><span class="p">(</span><span class="n">_ARCHIVE_URL</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<span class="c1">#: Alias for :func:`historical`, matching the upstream API name.</span>
+<span class="n">archive</span> <span class="o">=</span> <span class="n">historical</span>
+
+
+<div class="viewcode-block" id="air_quality">
+<a class="viewcode-back" href="../../openmeteo.html#pyearthdata.openmeteo.air_quality">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">air_quality</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">,</span> <span class="n">hourly</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">start_date</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                <span class="n">end_date</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">forecast_days</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">past_days</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+                <span class="n">domains</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="n">timezone</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Fetch air-quality data for one point from Open-Meteo (CAMS).</span>
+
+<span class="sd">    :param latitude: [Float] Latitude in degrees, -90 to 90.</span>
+<span class="sd">    :param longitude: [Float] Longitude in degrees, -180 to 180.</span>
+<span class="sd">    :param hourly: [string, list or None] Air-quality variables,</span>
+<span class="sd">        e.g. ``["pm2_5", "ozone", "european_aqi"]``. Defaults to</span>
+<span class="sd">        PM2.5, PM10 and ozone. See :data:`AIR_QUALITY_VARIABLES`.</span>
+<span class="sd">    :param start_date: [date or None] First date (YYYY-MM-DD).</span>
+<span class="sd">    :param end_date: [date or None] Last date (YYYY-MM-DD).</span>
+<span class="sd">    :param forecast_days: [integer] Forecast length when no dates</span>
+<span class="sd">        are given.</span>
+<span class="sd">    :param past_days: [integer] Days of past data to include.</span>
+<span class="sd">    :param domains: [string] ``"auto"``, ``"cams_europe"`` or</span>
+<span class="sd">        ``"cams_global"``.</span>
+<span class="sd">    :param timezone: [string] IANA timezone or ``"auto"``.</span>
+<span class="sd">    :return: [dict] Parsed JSON response. Use :func:`to_dataframe`.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        res = openmeteo.air_quality(28.6, 77.2,</span>
+<span class="sd">                                    hourly=["pm2_5", "pm10"])</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">domains</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"auto"</span><span class="p">,</span> <span class="s2">"cams_europe"</span><span class="p">,</span> <span class="s2">"cams_global"</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"domains must be 'auto', 'cams_europe' or 'cams_global', "</span>
+            <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="n">domains</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">default_aq</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"pm2_5"</span><span class="p">,</span> <span class="s2">"pm10"</span><span class="p">,</span> <span class="s2">"ozone"</span><span class="p">)</span>
+    <span class="n">args</span> <span class="o">=</span> <span class="n">_base_args</span><span class="p">(</span><span class="n">latitude</span><span class="p">,</span> <span class="n">longitude</span><span class="p">,</span>
+                      <span class="n">hourly</span> <span class="k">if</span> <span class="n">hourly</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">default_aq</span><span class="p">,</span>
+                      <span class="kc">None</span><span class="p">,</span> <span class="n">AIR_QUALITY_VARIABLES</span><span class="p">,</span> <span class="n">timezone</span><span class="p">)</span>
+    <span class="n">args</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"daily"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="n">args</span><span class="p">[</span><span class="s2">"domains"</span><span class="p">]</span> <span class="o">=</span> <span class="n">domains</span>
+    <span class="k">if</span> <span class="n">start_date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">end_date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">start_date</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">end_date</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"start_date and end_date must be given together"</span><span class="p">)</span>
+        <span class="n">validate_date_range</span><span class="p">(</span><span class="n">start_date</span><span class="p">,</span> <span class="n">end_date</span><span class="p">)</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"start_date"</span><span class="p">]</span> <span class="o">=</span> <span class="n">format_date</span><span class="p">(</span><span class="n">start_date</span><span class="p">)</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"end_date"</span><span class="p">]</span> <span class="o">=</span> <span class="n">format_date</span><span class="p">(</span><span class="n">end_date</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">args</span><span class="p">[</span><span class="s2">"forecast_days"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">forecast_days</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">past_days</span><span class="p">:</span>
+            <span class="n">args</span><span class="p">[</span><span class="s2">"past_days"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">past_days</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">get_json</span><span class="p">(</span><span class="n">_AIR_QUALITY_URL</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="to_dataframe">
+<a class="viewcode-back" href="../../openmeteo.html#pyearthdata.openmeteo.to_dataframe">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">to_dataframe</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">section</span><span class="o">=</span><span class="s2">"hourly"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Convert an Open-Meteo response to a pandas DataFrame.</span>
+
+<span class="sd">    Requires the ``dataframe`` extra:</span>
+<span class="sd">    ``pip install PyEarthData[dataframe]``.</span>
+
+<span class="sd">    :param data: [dict] Response from :func:`forecast`,</span>
+<span class="sd">        :func:`historical` or :func:`air_quality`.</span>
+<span class="sd">    :param section: [string] ``"hourly"`` or ``"daily"`` block to</span>
+<span class="sd">        convert.</span>
+<span class="sd">    :return: ``pandas.DataFrame`` indexed by time, one column per</span>
+<span class="sd">        variable.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        frame = openmeteo.to_dataframe(</span>
+<span class="sd">            openmeteo.forecast(22.0, 77.0))</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+            <span class="s2">"to_dataframe() needs pandas. Install it with "</span>
+            <span class="s2">"pip install PyEarthData[dataframe]"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">if</span> <span class="n">section</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"hourly"</span><span class="p">,</span> <span class="s2">"daily"</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"section must be 'hourly' or 'daily', got </span><span class="si">{</span><span class="n">section</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">block</span> <span class="o">=</span> <span class="n">data</span><span class="p">[</span><span class="n">section</span><span class="p">]</span>
+        <span class="n">times</span> <span class="o">=</span> <span class="n">block</span><span class="p">[</span><span class="s2">"time"</span><span class="p">]</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">KeyError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"data has no </span><span class="si">{</span><span class="n">section</span><span class="si">!r}</span><span class="s2"> block with a time axis"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="n">cols</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">block</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="o">!=</span> <span class="s2">"time"</span><span class="p">}</span>
+    <span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">cols</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">times</span><span class="p">))</span>
+    <span class="n">frame</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"time"</span>
+    <span class="k">return</span> <span class="n">frame</span></div>
+
+
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">"AIR_QUALITY_VARIABLES"</span><span class="p">,</span>
+    <span class="s2">"DAILY_VARIABLES"</span><span class="p">,</span>
+    <span class="s2">"HOURLY_VARIABLES"</span><span class="p">,</span>
+    <span class="s2">"air_quality"</span><span class="p">,</span>
+    <span class="s2">"archive"</span><span class="p">,</span>
+    <span class="s2">"forecast"</span><span class="p">,</span>
+    <span class="s2">"historical"</span><span class="p">,</span>
+    <span class="s2">"to_dataframe"</span><span class="p">,</span>
+<span class="p">]</span>
+</pre></div>
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../../index.html">PyEarthData</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../datasets.html">Datasets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../airs.html">AIRS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../power.html">POWER Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../openmeteo.html">Open-Meteo Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../gibs.html">GIBS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../earthdata.html">Earthdata Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../utils.html">Utilities</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../../index.html">Documentation overview</a><ul>
+  <li><a href="../index.html">Module code</a><ul>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2022, Ayush Anand.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>

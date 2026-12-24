@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Earthdata Module &#8212; PyEarthData 1.1.1.dev10+ged538b9cc documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
+    <script src="_static/documentation_options.js?v=d7eb7bb2"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="ERA5 Module" href="era5.html" />
+    <link rel="prev" title="GIBS Module" href="gibs.html" />
+   
+  <link rel="stylesheet" href="_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="earthdata-module">
+<span id="earthdata"></span><h1>Earthdata Module<a class="headerlink" href="#earthdata-module" title="Link to this heading">¶</a></h1>
+<p>Search the NASA Common Metadata Repository (CMR), the catalogue
+behind Earthdata Search, and download granule files. Searching
+needs no account; downloading needs an Earthdata Login token in
+the <code class="docutils literal notranslate"><span class="pre">EARTHDATA_TOKEN</span></code> environment variable.</p>
+<dl class="py function" id="module-pyearthdata.earthdata">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.search_collections">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">search_collections</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">keyword</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">short_name</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">provider</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temporal</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">page_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">20</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">page_num</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/earthdata.html#search_collections"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.earthdata.search_collections" title="Link to this definition">¶</a></dt>
+<dd><p>Search NASA datasets (collections) in the CMR catalogue.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>keyword</strong> – [string or None] Free-text keyword.</p></li>
+<li><p><strong>short_name</strong> – [string or None] Dataset short name, e.g.
+<code class="docutils literal notranslate"><span class="pre">&quot;MOD11A1&quot;</span></code>.</p></li>
+<li><p><strong>provider</strong> – [string or None] DAAC provider, e.g.
+<code class="docutils literal notranslate"><span class="pre">&quot;LPDAAC&quot;</span></code>.</p></li>
+<li><p><strong>temporal</strong> – [tuple or None] <code class="docutils literal notranslate"><span class="pre">(start,</span> <span class="pre">end)</span></code> dates limiting
+dataset coverage.</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] <code class="docutils literal notranslate"><span class="pre">(lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span>
+<span class="pre">lat_max)</span></code> spatial filter.</p></li>
+<li><p><strong>page_size</strong> – [integer] Results per page (max 2000).</p></li>
+<li><p><strong>page_num</strong> – [integer] Page number, starting at 1.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] Parsed CMR JSON: <code class="docutils literal notranslate"><span class="pre">hits</span></code> plus <code class="docutils literal notranslate"><span class="pre">feed.entry</span></code>
+list of collection records.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">res</span> <span class="o">=</span> <span class="n">earthdata</span><span class="o">.</span><span class="n">search_collections</span><span class="p">(</span><span class="n">keyword</span><span class="o">=</span><span class="s2">"MODIS temperature"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">res</span><span class="p">[</span><span class="s2">"hits"</span><span class="p">],</span> <span class="n">res</span><span class="p">[</span><span class="s2">"feed"</span><span class="p">][</span><span class="s2">"entry"</span><span class="p">][</span><span class="mi">0</span><span class="p">][</span><span class="s2">"title"</span><span class="p">])</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.search_granules">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">search_granules</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">short_name</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">collection_concept_id</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">page_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">20</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">page_num</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/earthdata.html#search_granules"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.earthdata.search_granules" title="Link to this definition">¶</a></dt>
+<dd><p>Search data files (granules) inside one NASA dataset.</p>
+<p>At least one of <code class="docutils literal notranslate"><span class="pre">short_name</span></code> or <code class="docutils literal notranslate"><span class="pre">collection_concept_id</span></code> is
+required; the CMR rejects unfiltered granule searches.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>short_name</strong> – [string or None] Dataset short name.</p></li>
+<li><p><strong>collection_concept_id</strong> – [string or None] CMR collection
+concept ID, e.g. from <a class="reference internal" href="#pyearthdata.earthdata.search_collections" title="pyearthdata.earthdata.search_collections"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_collections()</span></code></a>.</p></li>
+<li><p><strong>start</strong> – Start date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>end</strong> – End date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] <code class="docutils literal notranslate"><span class="pre">(lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span>
+<span class="pre">lat_max)</span></code> spatial filter.</p></li>
+<li><p><strong>page_size</strong> – [integer] Results per page.</p></li>
+<li><p><strong>page_num</strong> – [integer] Page number, starting at 1.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] Parsed CMR JSON with <code class="docutils literal notranslate"><span class="pre">feed.entry</span></code> granules.
+Each entry carries download <code class="docutils literal notranslate"><span class="pre">links</span></code>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">res</span> <span class="o">=</span> <span class="n">earthdata</span><span class="o">.</span><span class="n">search_granules</span><span class="p">(</span>
+    <span class="n">short_name</span><span class="o">=</span><span class="s2">"MOD11A1"</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="s2">"2020-01-01"</span><span class="p">,</span>
+    <span class="n">end</span><span class="o">=</span><span class="s2">"2020-01-05"</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="mf">76.0</span><span class="p">,</span> <span class="mf">21.0</span><span class="p">,</span> <span class="mf">78.0</span><span class="p">,</span> <span class="mf">23.0</span><span class="p">))</span>
+<span class="n">urls</span> <span class="o">=</span> <span class="n">earthdata</span><span class="o">.</span><span class="n">granule_urls</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.granule_urls">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">granule_urls</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">search_result</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/earthdata.html#granule_urls"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.earthdata.granule_urls" title="Link to this definition">¶</a></dt>
+<dd><p>Extract downloadable <code class="docutils literal notranslate"><span class="pre">https</span></code> URLs from a granule search.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>search_result</strong> – [dict] Result of <a class="reference internal" href="#pyearthdata.earthdata.search_granules" title="pyearthdata.earthdata.search_granules"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_granules()</span></code></a>.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] Download URLs in search order, duplicates removed.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">urls</span> <span class="o">=</span> <span class="n">earthdata</span><span class="o">.</span><span class="n">granule_urls</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.stac_search">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">stac_search</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">collections</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">limit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">20</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">provider</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'LPCLOUD'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/earthdata.html#stac_search"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.earthdata.stac_search" title="Link to this definition">¶</a></dt>
+<dd><p>Search the CMR SpatioTemporal Asset Catalog (STAC) API.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>collections</strong> – [list or None] STAC collection IDs.</p></li>
+<li><p><strong>bbox</strong> – [list or None] <code class="docutils literal notranslate"><span class="pre">[lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span>
+<span class="pre">lat_max]</span></code>.</p></li>
+<li><p><strong>start</strong> – Start date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>end</strong> – End date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>limit</strong> – [integer] Maximum features to return.</p></li>
+<li><p><strong>provider</strong> – [string] CMR STAC provider catalogue, e.g.
+<code class="docutils literal notranslate"><span class="pre">&quot;LPCLOUD&quot;</span></code> (default), <code class="docutils literal notranslate"><span class="pre">&quot;ORNL_CLOUD&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;POCLOUD&quot;</span></code>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] STAC FeatureCollection JSON.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">fc</span> <span class="o">=</span> <span class="n">earthdata</span><span class="o">.</span><span class="n">stac_search</span><span class="p">(</span>
+    <span class="n">collections</span><span class="o">=</span><span class="p">[</span><span class="s2">"hlss30"</span><span class="p">],</span> <span class="n">bbox</span><span class="o">=</span><span class="p">[</span><span class="mi">76</span><span class="p">,</span> <span class="mi">21</span><span class="p">,</span> <span class="mi">78</span><span class="p">,</span> <span class="mi">23</span><span class="p">],</span>
+    <span class="n">start</span><span class="o">=</span><span class="s2">"2020-01-01"</span><span class="p">,</span> <span class="n">end</span><span class="o">=</span><span class="s2">"2020-02-01"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.get_token">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">get_token</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">token</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/earthdata.html#get_token"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.earthdata.get_token" title="Link to this definition">¶</a></dt>
+<dd><p>Resolve an Earthdata download token.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>token</strong> – [string or None] Explicit token. When <code class="docutils literal notranslate"><span class="pre">None</span></code>,
+the <code class="docutils literal notranslate"><span class="pre">EARTHDATA_TOKEN</span></code> environment variable is used.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[string or None] The token, or <code class="docutils literal notranslate"><span class="pre">None</span></code> if unset.
+Searching works without a token; downloading does not.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.download_urls">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">download_urls</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">urls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dest_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'.'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">token</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/earthdata.html#download_urls"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.earthdata.download_urls" title="Link to this definition">¶</a></dt>
+<dd><p>Download granule files concurrently into a directory.</p>
+<p>Existing files are skipped, so re-running resumes an
+interrupted batch. Filenames come from the URL path.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>urls</strong> – [list] Download URLs, e.g. from
+<a class="reference internal" href="#pyearthdata.earthdata.granule_urls" title="pyearthdata.earthdata.granule_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">granule_urls()</span></code></a>.</p></li>
+<li><p><strong>dest_dir</strong> – [string or path-like] Output directory.</p></li>
+<li><p><strong>token</strong> – [string or None] Earthdata token. Defaults to
+the <code class="docutils literal notranslate"><span class="pre">EARTHDATA_TOKEN</span></code> environment variable.</p></li>
+<li><p><strong>max_workers</strong> – [integer] Download threads.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] Written (or existing) file paths, in URL order.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – If no token is available.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">paths</span> <span class="o">=</span> <span class="n">earthdata</span><span class="o">.</span><span class="n">download_urls</span><span class="p">(</span><span class="n">urls</span><span class="p">,</span> <span class="s2">"data/"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.download_granules">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">download_granules</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">urls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dest_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'.'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">token</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pyearthdata.earthdata.download_granules" title="Link to this definition">¶</a></dt>
+<dd><p>Backwards-friendly alias.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.CMR_URL">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">CMR_URL</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'https://cmr.earthdata.nasa.gov/search'</span></span><a class="headerlink" href="#pyearthdata.earthdata.CMR_URL" title="Link to this definition">¶</a></dt>
+<dd><p>str(object=’’) -&gt; str
+str(bytes_or_buffer[, encoding[, errors]]) -&gt; str</p>
+<p>Create a new string object from the given object. If encoding or
+errors is specified, then the object must expose a data buffer
+that will be decoded using the given encoding and error handler.
+Otherwise, returns the result of object.__str__() (if defined)
+or repr(object).
+encoding defaults to sys.getdefaultencoding().
+errors defaults to ‘strict’.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.earthdata.STAC_URL">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.earthdata.</span></span><span class="sig-name descname"><span class="pre">STAC_URL</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'https://cmr.earthdata.nasa.gov/stac'</span></span><a class="headerlink" href="#pyearthdata.earthdata.STAC_URL" title="Link to this definition">¶</a></dt>
+<dd><p>str(object=’’) -&gt; str
+str(bytes_or_buffer[, encoding[, errors]]) -&gt; str</p>
+<p>Create a new string object from the given object. If encoding or
+errors is specified, then the object must expose a data buffer
+that will be decoded using the given encoding and error handler.
+Otherwise, returns the result of object.__str__() (if defined)
+or repr(object).
+encoding defaults to sys.getdefaultencoding().
+errors defaults to ‘strict’.</p>
+</dd></dl>
+
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="index.html">PyEarthData</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasets.html">Datasets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="airs.html">AIRS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="power.html">POWER Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="openmeteo.html">Open-Meteo Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="gibs.html">GIBS Module</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Earthdata Module</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.search_collections"><code class="docutils literal notranslate"><span class="pre">search_collections()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.search_granules"><code class="docutils literal notranslate"><span class="pre">search_granules()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.granule_urls"><code class="docutils literal notranslate"><span class="pre">granule_urls()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.stac_search"><code class="docutils literal notranslate"><span class="pre">stac_search()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.get_token"><code class="docutils literal notranslate"><span class="pre">get_token()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.download_urls"><code class="docutils literal notranslate"><span class="pre">download_urls()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.download_granules"><code class="docutils literal notranslate"><span class="pre">download_granules()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.CMR_URL"><code class="docutils literal notranslate"><span class="pre">CMR_URL</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.earthdata.STAC_URL"><code class="docutils literal notranslate"><span class="pre">STAC_URL</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="utils.html">Utilities</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation overview</a><ul>
+      <li>Previous: <a href="gibs.html" title="previous chapter">GIBS Module</a></li>
+      <li>Next: <a href="era5.html" title="next chapter">ERA5 Module</a></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2022, Ayush Anand.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="_sources/earthdata.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>

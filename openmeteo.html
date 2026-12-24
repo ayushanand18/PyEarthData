@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Open-Meteo Module &#8212; PyEarthData 1.1.1.dev10+ged538b9cc documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
+    <script src="_static/documentation_options.js?v=d7eb7bb2"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="GIBS Module" href="gibs.html" />
+    <link rel="prev" title="POWER Module" href="power.html" />
+   
+  <link rel="stylesheet" href="_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="open-meteo-module">
+<span id="openmeteo"></span><h1>Open-Meteo Module<a class="headerlink" href="#open-meteo-module" title="Link to this heading">¶</a></h1>
+<p>Forecast, ERA5 historical and air-quality data from Open-Meteo.
+No account or API key is needed for non-commercial use.</p>
+<dl class="py function" id="module-pyearthdata.openmeteo">
+<dt class="sig sig-object py" id="pyearthdata.openmeteo.forecast">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.openmeteo.</span></span><span class="sig-name descname"><span class="pre">forecast</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">latitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">longitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hourly</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">daily</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start_date</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end_date</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">forecast_days</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">7</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">past_days</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timezone</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/openmeteo.html#forecast"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.openmeteo.forecast" title="Link to this definition">¶</a></dt>
+<dd><p>Fetch a weather forecast for one point from Open-Meteo.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>latitude</strong> – [Float] Latitude in degrees, -90 to 90.</p></li>
+<li><p><strong>longitude</strong> – [Float] Longitude in degrees, -180 to 180.</p></li>
+<li><p><strong>hourly</strong> – [string, list or None] Hourly variables, e.g.
+<code class="docutils literal notranslate"><span class="pre">[&quot;temperature_2m&quot;,</span> <span class="pre">&quot;precipitation&quot;]</span></code>. Defaults to
+temperature, humidity and precipitation. See
+<a class="reference internal" href="#pyearthdata.openmeteo.HOURLY_VARIABLES" title="pyearthdata.openmeteo.HOURLY_VARIABLES"><code class="xref py py-data docutils literal notranslate"><span class="pre">HOURLY_VARIABLES</span></code></a>.</p></li>
+<li><p><strong>daily</strong> – [string, list or None] Daily variables. See
+<a class="reference internal" href="#pyearthdata.openmeteo.DAILY_VARIABLES" title="pyearthdata.openmeteo.DAILY_VARIABLES"><code class="xref py py-data docutils literal notranslate"><span class="pre">DAILY_VARIABLES</span></code></a>.</p></li>
+<li><p><strong>start_date</strong> – [date or None] First forecast date
+(YYYY-MM-DD). Overrides <code class="docutils literal notranslate"><span class="pre">forecast_days</span></code> windowing.</p></li>
+<li><p><strong>end_date</strong> – [date or None] Last forecast date.</p></li>
+<li><p><strong>forecast_days</strong> – [integer] Forecast length in days (1-16)
+when no explicit dates are given.</p></li>
+<li><p><strong>past_days</strong> – [integer] Days of past forecast to include.</p></li>
+<li><p><strong>timezone</strong> – [string] IANA timezone or <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] Parsed JSON response. Use <a class="reference internal" href="#pyearthdata.openmeteo.to_dataframe" title="pyearthdata.openmeteo.to_dataframe"><code class="xref py py-func docutils literal notranslate"><span class="pre">to_dataframe()</span></code></a>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">res</span> <span class="o">=</span> <span class="n">openmeteo</span><span class="o">.</span><span class="n">forecast</span><span class="p">(</span><span class="mf">22.0</span><span class="p">,</span> <span class="mf">77.0</span><span class="p">,</span>
+                         <span class="n">hourly</span><span class="o">=</span><span class="p">[</span><span class="s2">"temperature_2m"</span><span class="p">])</span>
+<span class="n">frame</span> <span class="o">=</span> <span class="n">openmeteo</span><span class="o">.</span><span class="n">to_dataframe</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.openmeteo.historical">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.openmeteo.</span></span><span class="sig-name descname"><span class="pre">historical</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">latitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">longitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start_date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end_date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hourly</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">daily</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timezone</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/openmeteo.html#historical"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.openmeteo.historical" title="Link to this definition">¶</a></dt>
+<dd><p>Fetch ERA5 historical weather for one point from Open-Meteo.</p>
+<p>Data come from the ERA5/ERA5-Land reanalysis archive (1940 to
+present) served by the Open-Meteo Historical Weather API.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>latitude</strong> – [Float] Latitude in degrees, -90 to 90.</p></li>
+<li><p><strong>longitude</strong> – [Float] Longitude in degrees, -180 to 180.</p></li>
+<li><p><strong>start_date</strong> – First date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>end_date</strong> – Last date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>hourly</strong> – Hourly variables, as in <a class="reference internal" href="#pyearthdata.openmeteo.forecast" title="pyearthdata.openmeteo.forecast"><code class="xref py py-func docutils literal notranslate"><span class="pre">forecast()</span></code></a>.</p></li>
+<li><p><strong>daily</strong> – Daily variables, as in <a class="reference internal" href="#pyearthdata.openmeteo.forecast" title="pyearthdata.openmeteo.forecast"><code class="xref py py-func docutils literal notranslate"><span class="pre">forecast()</span></code></a>.</p></li>
+<li><p><strong>timezone</strong> – [string] IANA timezone or <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] Parsed JSON response. Use <a class="reference internal" href="#pyearthdata.openmeteo.to_dataframe" title="pyearthdata.openmeteo.to_dataframe"><code class="xref py py-func docutils literal notranslate"><span class="pre">to_dataframe()</span></code></a>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">res</span> <span class="o">=</span> <span class="n">openmeteo</span><span class="o">.</span><span class="n">historical</span><span class="p">(</span><span class="mf">22.0</span><span class="p">,</span> <span class="mf">77.0</span><span class="p">,</span> <span class="s2">"2014-12-01"</span><span class="p">,</span>
+                           <span class="s2">"2014-12-05"</span><span class="p">,</span>
+                           <span class="n">hourly</span><span class="o">=</span><span class="p">[</span><span class="s2">"temperature_2m"</span><span class="p">])</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.openmeteo.archive">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.openmeteo.</span></span><span class="sig-name descname"><span class="pre">archive</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">latitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">longitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start_date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end_date</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hourly</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">daily</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timezone</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pyearthdata.openmeteo.archive" title="Link to this definition">¶</a></dt>
+<dd><p>Alias for <a class="reference internal" href="#pyearthdata.openmeteo.historical" title="pyearthdata.openmeteo.historical"><code class="xref py py-func docutils literal notranslate"><span class="pre">historical()</span></code></a>, matching the upstream API name.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.openmeteo.air_quality">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.openmeteo.</span></span><span class="sig-name descname"><span class="pre">air_quality</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">latitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">longitude</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hourly</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start_date</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end_date</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">forecast_days</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">past_days</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">domains</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timezone</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/openmeteo.html#air_quality"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.openmeteo.air_quality" title="Link to this definition">¶</a></dt>
+<dd><p>Fetch air-quality data for one point from Open-Meteo (CAMS).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>latitude</strong> – [Float] Latitude in degrees, -90 to 90.</p></li>
+<li><p><strong>longitude</strong> – [Float] Longitude in degrees, -180 to 180.</p></li>
+<li><p><strong>hourly</strong> – [string, list or None] Air-quality variables,
+e.g. <code class="docutils literal notranslate"><span class="pre">[&quot;pm2_5&quot;,</span> <span class="pre">&quot;ozone&quot;,</span> <span class="pre">&quot;european_aqi&quot;]</span></code>. Defaults to
+PM2.5, PM10 and ozone. See <a class="reference internal" href="#pyearthdata.openmeteo.AIR_QUALITY_VARIABLES" title="pyearthdata.openmeteo.AIR_QUALITY_VARIABLES"><code class="xref py py-data docutils literal notranslate"><span class="pre">AIR_QUALITY_VARIABLES</span></code></a>.</p></li>
+<li><p><strong>start_date</strong> – [date or None] First date (YYYY-MM-DD).</p></li>
+<li><p><strong>end_date</strong> – [date or None] Last date (YYYY-MM-DD).</p></li>
+<li><p><strong>forecast_days</strong> – [integer] Forecast length when no dates
+are given.</p></li>
+<li><p><strong>past_days</strong> – [integer] Days of past data to include.</p></li>
+<li><p><strong>domains</strong> – [string] <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;cams_europe&quot;</span></code> or
+<code class="docutils literal notranslate"><span class="pre">&quot;cams_global&quot;</span></code>.</p></li>
+<li><p><strong>timezone</strong> – [string] IANA timezone or <code class="docutils literal notranslate"><span class="pre">&quot;auto&quot;</span></code>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] Parsed JSON response. Use <a class="reference internal" href="#pyearthdata.openmeteo.to_dataframe" title="pyearthdata.openmeteo.to_dataframe"><code class="xref py py-func docutils literal notranslate"><span class="pre">to_dataframe()</span></code></a>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">res</span> <span class="o">=</span> <span class="n">openmeteo</span><span class="o">.</span><span class="n">air_quality</span><span class="p">(</span><span class="mf">28.6</span><span class="p">,</span> <span class="mf">77.2</span><span class="p">,</span>
+                            <span class="n">hourly</span><span class="o">=</span><span class="p">[</span><span class="s2">"pm2_5"</span><span class="p">,</span> <span class="s2">"pm10"</span><span class="p">])</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.openmeteo.to_dataframe">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.openmeteo.</span></span><span class="sig-name descname"><span class="pre">to_dataframe</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">section</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'hourly'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/openmeteo.html#to_dataframe"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.openmeteo.to_dataframe" title="Link to this definition">¶</a></dt>
+<dd><p>Convert an Open-Meteo response to a pandas DataFrame.</p>
+<p>Requires the <code class="docutils literal notranslate"><span class="pre">dataframe</span></code> extra:
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">PyEarthData[dataframe]</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>data</strong> – [dict] Response from <a class="reference internal" href="#pyearthdata.openmeteo.forecast" title="pyearthdata.openmeteo.forecast"><code class="xref py py-func docutils literal notranslate"><span class="pre">forecast()</span></code></a>,
+<a class="reference internal" href="#pyearthdata.openmeteo.historical" title="pyearthdata.openmeteo.historical"><code class="xref py py-func docutils literal notranslate"><span class="pre">historical()</span></code></a> or <a class="reference internal" href="#pyearthdata.openmeteo.air_quality" title="pyearthdata.openmeteo.air_quality"><code class="xref py py-func docutils literal notranslate"><span class="pre">air_quality()</span></code></a>.</p></li>
+<li><p><strong>section</strong> – [string] <code class="docutils literal notranslate"><span class="pre">&quot;hourly&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;daily&quot;</span></code> block to
+convert.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code> indexed by time, one column per
+variable.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">frame</span> <span class="o">=</span> <span class="n">openmeteo</span><span class="o">.</span><span class="n">to_dataframe</span><span class="p">(</span>
+    <span class="n">openmeteo</span><span class="o">.</span><span class="n">forecast</span><span class="p">(</span><span class="mf">22.0</span><span class="p">,</span> <span class="mf">77.0</span><span class="p">))</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.openmeteo.HOURLY_VARIABLES">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.openmeteo.</span></span><span class="sig-name descname"><span class="pre">HOURLY_VARIABLES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">frozenset({'apparent_temperature',</span> <span class="pre">'boundary_layer_height',</span> <span class="pre">'cape',</span> <span class="pre">'cloud_cover',</span> <span class="pre">'cloud_cover_high',</span> <span class="pre">'cloud_cover_low',</span> <span class="pre">'cloud_cover_mid',</span> <span class="pre">'convective_inhibition',</span> <span class="pre">'dew_point_2m',</span> <span class="pre">'diffuse_radiation',</span> <span class="pre">'direct_normal_irradiance',</span> <span class="pre">'direct_radiation',</span> <span class="pre">'et0_fao_evapotranspiration',</span> <span class="pre">'evapotranspiration',</span> <span class="pre">'freezing_level_height',</span> <span class="pre">'global_tilted_irradiance',</span> <span class="pre">'is_day',</span> <span class="pre">'lifted_index',</span> <span class="pre">'precipitation',</span> <span class="pre">'precipitation_probability',</span> <span class="pre">'pressure_msl',</span> <span class="pre">'rain',</span> <span class="pre">'relative_humidity_2m',</span> <span class="pre">'shortwave_radiation',</span> <span class="pre">'showers',</span> <span class="pre">'snow_depth',</span> <span class="pre">'snowfall',</span> <span class="pre">'soil_moisture_0_to_1cm',</span> <span class="pre">'soil_moisture_1_to_3cm',</span> <span class="pre">'soil_moisture_27_to_81cm',</span> <span class="pre">'soil_moisture_3_to_9cm',</span> <span class="pre">'soil_moisture_9_to_27cm',</span> <span class="pre">'soil_temperature_0cm',</span> <span class="pre">'soil_temperature_18cm',</span> <span class="pre">'soil_temperature_54cm',</span> <span class="pre">'soil_temperature_6cm',</span> <span class="pre">'sunshine_duration',</span> <span class="pre">'surface_pressure',</span> <span class="pre">'temperature_120m',</span> <span class="pre">'temperature_180m',</span> <span class="pre">'temperature_2m',</span> <span class="pre">'temperature_80m',</span> <span class="pre">'terrestrial_radiation',</span> <span class="pre">'total_column_integrated_water_vapour',</span> <span class="pre">'uv_index',</span> <span class="pre">'uv_index_clear_sky',</span> <span class="pre">'vapour_pressure_deficit',</span> <span class="pre">'visibility',</span> <span class="pre">'weather_code',</span> <span class="pre">'wet_bulb_temperature_2m',</span> <span class="pre">'wind_direction_10m',</span> <span class="pre">'wind_direction_120m',</span> <span class="pre">'wind_direction_180m',</span> <span class="pre">'wind_direction_80m',</span> <span class="pre">'wind_gusts_10m',</span> <span class="pre">'wind_speed_10m',</span> <span class="pre">'wind_speed_120m',</span> <span class="pre">'wind_speed_180m',</span> <span class="pre">'wind_speed_80m'})</span></span><a class="headerlink" href="#pyearthdata.openmeteo.HOURLY_VARIABLES" title="Link to this definition">¶</a></dt>
+<dd><p>Hourly variables accepted by the forecast and archive APIs.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.openmeteo.DAILY_VARIABLES">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.openmeteo.</span></span><span class="sig-name descname"><span class="pre">DAILY_VARIABLES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">frozenset({'apparent_temperature_max',</span> <span class="pre">'apparent_temperature_min',</span> <span class="pre">'daylight_duration',</span> <span class="pre">'et0_fao_evapotranspiration',</span> <span class="pre">'precipitation_hours',</span> <span class="pre">'precipitation_probability_max',</span> <span class="pre">'precipitation_sum',</span> <span class="pre">'rain_sum',</span> <span class="pre">'shortwave_radiation_sum',</span> <span class="pre">'showers_sum',</span> <span class="pre">'snowfall_sum',</span> <span class="pre">'sunrise',</span> <span class="pre">'sunset',</span> <span class="pre">'sunshine_duration',</span> <span class="pre">'temperature_2m_max',</span> <span class="pre">'temperature_2m_mean',</span> <span class="pre">'temperature_2m_min',</span> <span class="pre">'uv_index_clear_sky_max',</span> <span class="pre">'uv_index_max',</span> <span class="pre">'weather_code',</span> <span class="pre">'wind_direction_10m_dominant',</span> <span class="pre">'wind_gusts_10m_max',</span> <span class="pre">'wind_speed_10m_max'})</span></span><a class="headerlink" href="#pyearthdata.openmeteo.DAILY_VARIABLES" title="Link to this definition">¶</a></dt>
+<dd><p>Daily variables accepted by the forecast and archive APIs.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.openmeteo.AIR_QUALITY_VARIABLES">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.openmeteo.</span></span><span class="sig-name descname"><span class="pre">AIR_QUALITY_VARIABLES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">frozenset({'aerosol_optical_depth',</span> <span class="pre">'alder_pollen',</span> <span class="pre">'ammonia',</span> <span class="pre">'birch_pollen',</span> <span class="pre">'carbon_dioxide',</span> <span class="pre">'carbon_monoxide',</span> <span class="pre">'dust',</span> <span class="pre">'european_aqi',</span> <span class="pre">'grass_pollen',</span> <span class="pre">'methane',</span> <span class="pre">'mugwort_pollen',</span> <span class="pre">'nitrogen_dioxide',</span> <span class="pre">'olive_pollen',</span> <span class="pre">'ozone',</span> <span class="pre">'pm10',</span> <span class="pre">'pm2_5',</span> <span class="pre">'ragweed_pollen',</span> <span class="pre">'sulphur_dioxide',</span> <span class="pre">'us_aqi',</span> <span class="pre">'uv_index',</span> <span class="pre">'uv_index_clear_sky'})</span></span><a class="headerlink" href="#pyearthdata.openmeteo.AIR_QUALITY_VARIABLES" title="Link to this definition">¶</a></dt>
+<dd><p>Hourly variables accepted by the air-quality API.</p>
+</dd></dl>
+
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="index.html">PyEarthData</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasets.html">Datasets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="airs.html">AIRS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="power.html">POWER Module</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Open-Meteo Module</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.openmeteo.forecast"><code class="docutils literal notranslate"><span class="pre">forecast()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.openmeteo.historical"><code class="docutils literal notranslate"><span class="pre">historical()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.openmeteo.archive"><code class="docutils literal notranslate"><span class="pre">archive()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.openmeteo.air_quality"><code class="docutils literal notranslate"><span class="pre">air_quality()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.openmeteo.to_dataframe"><code class="docutils literal notranslate"><span class="pre">to_dataframe()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.openmeteo.HOURLY_VARIABLES"><code class="docutils literal notranslate"><span class="pre">HOURLY_VARIABLES</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.openmeteo.DAILY_VARIABLES"><code class="docutils literal notranslate"><span class="pre">DAILY_VARIABLES</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.openmeteo.AIR_QUALITY_VARIABLES"><code class="docutils literal notranslate"><span class="pre">AIR_QUALITY_VARIABLES</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="gibs.html">GIBS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="earthdata.html">Earthdata Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="utils.html">Utilities</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation overview</a><ul>
+      <li>Previous: <a href="power.html" title="previous chapter">POWER Module</a></li>
+      <li>Next: <a href="gibs.html" title="next chapter">GIBS Module</a></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2022, Ayush Anand.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="_sources/openmeteo.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>
