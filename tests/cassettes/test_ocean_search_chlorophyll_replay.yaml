@@ -1,0 +1,24 @@
+interactions:
+- request:
+    body: null
+    headers:
+      Accept:
+      - '*/*'
+      Accept-Encoding:
+      - gzip, deflate
+      Connection:
+      - keep-alive
+      User-Agent:
+      - PyEarthData
+    method: GET
+    uri: https://cmr.earthdata.nasa.gov/search/granules.json?page_size=100&page_num=1&short_name=MODISA_L3m_CHL&temporal=2008-08-01T00:00:00Z,2008-08-02T23:59:59Z
+  response:
+    body:
+      string: '{"hits": 1, "took": 9, "feed": {"entry": [{"id": "G1234567890-OBPG", "title": "AQUA_MODIS.20080801.L3m.DAY.CHL.chlor_a.4km.nc", "links": [{"href": "https://oceandata.gsfc.nasa.gov/cmr/getfile/AQUA_MODIS.20080801.L3m.DAY.CHL.chlor_a.4km.nc", "rel": "http://esipfed.org/ns/fedsearch/1.1/data#", "inherited": true}, {"href": "https://oceandata.gsfc.nasa.gov/cmr/getfile/AQUA_MODIS.20080801.L3m.DAY.CHL.chlor_a.4km.nc.meta", "rel": "http://esipfed.org/ns/fedsearch/1.1/metadata#", "inherited": false}]}]}}'
+    headers:
+      Content-Type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1

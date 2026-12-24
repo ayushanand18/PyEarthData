@@ -23,6 +23,8 @@ from pyearthdata import gibs
 from pyearthdata import earthdata
 ## era5 -- Copernicus ERA5 via CDS (needs the cds extra + API key)
 from pyearthdata import era5
+## ocean -- MODIS-Aqua ocean products (OBPG L3m measures)
+from pyearthdata import ocean
 """
 
 try:
@@ -39,6 +41,7 @@ __all__ = [
     "earthdata",
     "era5",
     "gibs",
+    "ocean",
     "openmeteo",
     "power",
 ]

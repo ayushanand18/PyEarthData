@@ -12,6 +12,7 @@ the ``EARTHDATA_TOKEN`` environment variable.
 
 .. autofunction:: search_collections
 .. autofunction:: search_granules
+.. autofunction:: search_granules_all
 .. autofunction:: granule_urls
 .. autofunction:: stac_search
 .. autofunction:: get_token

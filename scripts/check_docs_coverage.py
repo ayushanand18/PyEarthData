@@ -23,6 +23,7 @@ MODULE_RST = {
     "pyearthdata.gibs": "gibs.rst",
     "pyearthdata.earthdata": "earthdata.rst",
     "pyearthdata.era5": "era5.rst",
+    "pyearthdata.ocean": "ocean.rst",
     "pyearthdata.utils": "utils.rst",
 }
 
