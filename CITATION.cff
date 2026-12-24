@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "PyEarthData: grab Earth surface and atmosphere data in Python"
+authors:
+  - family-names: Anand
+    given-names: Ayush
+repository-code: "https://github.com/ayushanand18/PyEarthData"
+url: "https://ayushanand18.github.io/PyEarthData/"
+license: MIT
+keywords:
+  - earth-science
+  - nasa
+  - remote-sensing
+  - climate
+  - gis

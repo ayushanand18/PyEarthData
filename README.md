@@ -11,6 +11,7 @@ PyEarthData is an easy-to-use python package that helps users fetch data remote 
 ## Main Features
 + Get historic and near real-time (NRT) data of Earth's surface and Atmosphere directly from [AIRS](https://airs.jpl.nasa.gov/) equipment aboard NASA's [aqua](https://aqua.nasa.gov/) satellite and combine it with any GIS tools easily using python. Query for concentration of gases in atmosphere, relative humidity, outgoing radiation, etc.
 + Get historic as well as near real-time (NRT) data of Earth Surface Temperature from NASA's POWER (Prediction of Worldwide Energy Resources).
++ Get forecast, ERA5 historical (back to 1940) and air-quality time series from Open-Meteo with no API key, any GIBS WMTS layer with lat/lon tile helpers, NASA Earthdata (CMR/STAC) discovery, and Copernicus ERA5 downloads via CDS.
 
 ## Installation
 ### Installation from PyPI
@@ -20,18 +21,20 @@ pip install PyEarthData
 
 ### Install latest development version from GitHub
 ```python
-pip install git+git://github.com/ayushanand18/pyearthdata.git#egg=pyearthdata
+pip install git+https://github.com/ayushanand18/PyEarthData.git
 ```
 
-Install editable dev version from github for local development. System prerequisites: python3, conda
+Optional extras: `PyEarthData[dataframe]` (pandas),
+`PyEarthData[xarray]`, `PyEarthData[cds]` (Copernicus CDS),
+`PyEarthData[image]` (Pillow tile stitching).
+
+Install editable dev version from github for local development. System prerequisites: python3
 ```python
 # fetch code
 git clone git@github.com:ayushanand18/pyearthdata.git
 cd PyEarthData
 # install
-python -m pip install -r requirements.txt
-python -m pip install -r requirements-dev.txt
-python -m pip install -e .
+python -m pip install -e ".[dev,docs]"
 ```
 
 ## Documentation
@@ -51,6 +54,30 @@ POWER module: Fetching NASA/POWER CERES/MERRA2 Native Resolution Daily Data
 from pyearthdata import power
 ```
 
+### `openmeteo`
+Open-Meteo: forecast, ERA5 historical and air-quality series (no API key)
+```python
+from pyearthdata import openmeteo
+```
+
+### `gibs`
+GIBS module: any NASA GIBS WMTS layer, with lat/lon tile helpers
+```python
+from pyearthdata import gibs
+```
+
+### `earthdata`
+Earthdata module: NASA CMR/STAC search and granule download
+```python
+from pyearthdata import earthdata
+```
+
+### `era5`
+ERA5 module: Copernicus ERA5 via the Climate Data Store (CDS)
+```python
+from pyearthdata import era5
+```
+
 ## Meta
 + License: MIT, see [LICENSE file](https://github.com/ayushanand18/PyEarthData/blob/main/LICENSE)
 + Help make this project even more useful! Please read the [contribute on GitHub](https://github.com/ayushanand18).
@@ -61,9 +88,9 @@ from pyearthdata import power
 ----
 
 ```javascript
-const package = {
-    "name" = "PyEarthData",
-    "author" = "Ayush Anand",
-} 
-Made with ❤️ in Python
+const pkg = {
+    "name": "PyEarthData",
+    "author": "Ayush Anand",
+};
 ```
+Made with ❤️ in Python
