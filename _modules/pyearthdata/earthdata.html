@@ -4,12 +4,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>pyearthdata.earthdata &#8212; PyEarthData 1.2.1.dev2+g9ebbdf23f documentation</title>
+    <title>pyearthdata.earthdata &#8212; PyEarthData 1.2.1.dev4+g49ccec69b documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=27fed22d" />
     <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
-    <script src="../../_static/documentation_options.js?v=76074615"></script>
+    <script src="../../_static/documentation_options.js?v=c3c1d5b4"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <link rel="index" title="Index" href="../../genindex.html" />
@@ -168,6 +168,85 @@
 
 
 
+<div class="viewcode-block" id="search_granules_all">
+<a class="viewcode-back" href="../../earthdata.html#pyearthdata.earthdata.search_granules_all">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">search_granules_all</span><span class="p">(</span><span class="n">short_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">collection_concept_id</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                        <span class="n">start</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">end</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+                        <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Search granules across every CMR page until ``hits`` is reached.</span>
+
+<span class="sd">    :func:`search_granules` returns a single page (20 by default).</span>
+<span class="sd">    Baseline studies need hundreds of granules, so this helper loops</span>
+<span class="sd">    ``page_num`` until all ``hits`` are collected, de-duplicating</span>
+<span class="sd">    entries by ``id`` (falling back to ``title``). The return shape</span>
+<span class="sd">    matches :func:`search_granules` so :func:`granule_urls` works</span>
+<span class="sd">    unchanged.</span>
+
+<span class="sd">    :param short_name: [string or None] Dataset short name.</span>
+<span class="sd">    :param collection_concept_id: [string or None] CMR collection</span>
+<span class="sd">        concept ID.</span>
+<span class="sd">    :param start: Start date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param end: End date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param bbox: [tuple or None] ``(lon_min, lat_min, lon_max,</span>
+<span class="sd">        lat_max)`` spatial filter.</span>
+<span class="sd">    :param page_size: [integer] Results per page (CMR max 2000).</span>
+<span class="sd">    :param max_pages: [integer or None] Safety cap on pages fetched.</span>
+<span class="sd">        ``None`` follows ``hits`` (or the first short page, when the</span>
+<span class="sd">        CMR body carries no ``hits`` — the live CMR puts the count in</span>
+<span class="sd">        the ``CMR-Hits`` response header, which ``get_json`` drops)</span>
+<span class="sd">        to completion.</span>
+<span class="sd">    :return: [dict] Merged CMR JSON: ``hits`` plus ``feed.entry``</span>
+<span class="sd">        with every page's granules in search order.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        res = earthdata.search_granules_all(</span>
+<span class="sd">            short_name="MODISA_L3m_CHL", start="2020-08-01",</span>
+<span class="sd">            end="2020-08-31")</span>
+<span class="sd">        urls = earthdata.granule_urls(res)</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">short_name</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">collection_concept_id</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"search_granules_all needs short_name or "</span>
+            <span class="s2">"collection_concept_id; unfiltered granule searches "</span>
+            <span class="s2">"are rejected by the CMR"</span><span class="p">)</span>
+    <span class="n">page_size</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">page_size</span><span class="p">)</span>
+    <span class="n">entries</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">seen</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+    <span class="n">hits</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">page_num</span> <span class="o">=</span> <span class="mi">1</span>
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="n">page</span> <span class="o">=</span> <span class="n">search_granules</span><span class="p">(</span>
+            <span class="n">short_name</span><span class="o">=</span><span class="n">short_name</span><span class="p">,</span>
+            <span class="n">collection_concept_id</span><span class="o">=</span><span class="n">collection_concept_id</span><span class="p">,</span>
+            <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="o">=</span><span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="n">bbox</span><span class="p">,</span>
+            <span class="n">page_size</span><span class="o">=</span><span class="n">page_size</span><span class="p">,</span> <span class="n">page_num</span><span class="o">=</span><span class="n">page_num</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">hits</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">page</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"hits"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">hits</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">page</span><span class="p">[</span><span class="s2">"hits"</span><span class="p">])</span>
+            <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+                <span class="n">hits</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">batch</span> <span class="o">=</span> <span class="p">(</span><span class="n">page</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"feed"</span><span class="p">,</span> <span class="p">{})</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"entry"</span><span class="p">,</span> <span class="p">[])</span> <span class="ow">or</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">batch</span><span class="p">:</span>
+            <span class="n">key</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"id"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"title"</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">id</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">seen</span><span class="p">:</span>
+                <span class="n">seen</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+                <span class="n">entries</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">batch</span><span class="p">:</span>
+            <span class="k">break</span>
+        <span class="k">if</span> <span class="n">hits</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">entries</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">hits</span><span class="p">:</span>
+            <span class="k">break</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">batch</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">page_size</span><span class="p">:</span>
+            <span class="k">break</span>
+        <span class="n">page_num</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="k">if</span> <span class="n">max_pages</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">page_num</span> <span class="o">&gt;</span> <span class="nb">int</span><span class="p">(</span><span class="n">max_pages</span><span class="p">):</span>
+            <span class="k">break</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"hits"</span><span class="p">:</span> <span class="n">hits</span> <span class="k">if</span> <span class="n">hits</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">len</span><span class="p">(</span><span class="n">entries</span><span class="p">),</span>
+            <span class="s2">"feed"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"entry"</span><span class="p">:</span> <span class="n">entries</span><span class="p">}}</span></div>
+
+
+
 <div class="viewcode-block" id="granule_urls">
 <a class="viewcode-back" href="../../earthdata.html#pyearthdata.earthdata.granule_urls">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">granule_urls</span><span class="p">(</span><span class="n">search_result</span><span class="p">):</span>
@@ -306,7 +385,18 @@
         <span class="k">if</span> <span class="n">target</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="n">target</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">target</span>
         <span class="n">resp</span> <span class="o">=</span> <span class="n">get</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="p">{},</span> <span class="kc">None</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="n">headers</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-        <span class="n">target</span><span class="o">.</span><span class="n">write_bytes</span><span class="p">(</span><span class="n">resp</span><span class="o">.</span><span class="n">content</span><span class="p">)</span>
+        <span class="c1"># Stream to disk in chunks so a large L3m granule (tens of</span>
+        <span class="c1"># MB) is never held fully in memory alongside its siblings.</span>
+        <span class="c1"># Responses without iter_content (test doubles) fall back to</span>
+        <span class="c1"># the in-memory body.</span>
+        <span class="n">iter_content</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">resp</span><span class="p">,</span> <span class="s2">"iter_content"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">callable</span><span class="p">(</span><span class="n">iter_content</span><span class="p">):</span>
+            <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="s2">"wb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">fh</span><span class="p">:</span>
+                <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">iter_content</span><span class="p">(</span><span class="n">chunk_size</span><span class="o">=</span><span class="mi">8192</span><span class="p">):</span>
+                    <span class="k">if</span> <span class="n">chunk</span><span class="p">:</span>
+                        <span class="n">fh</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">chunk</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">target</span><span class="o">.</span><span class="n">write_bytes</span><span class="p">(</span><span class="n">resp</span><span class="o">.</span><span class="n">content</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">target</span>
 
     <span class="k">return</span> <span class="n">fetch_concurrently</span><span class="p">(</span><span class="n">_one</span><span class="p">,</span> <span class="nb">list</span><span class="p">(</span><span class="n">urls</span><span class="p">),</span>
@@ -326,6 +416,7 @@
     <span class="s2">"granule_urls"</span><span class="p">,</span>
     <span class="s2">"search_collections"</span><span class="p">,</span>
     <span class="s2">"search_granules"</span><span class="p">,</span>
+    <span class="s2">"search_granules_all"</span><span class="p">,</span>
     <span class="s2">"stac_search"</span><span class="p">,</span>
 <span class="p">]</span>
 </pre></div>
@@ -365,6 +456,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../gibs.html">GIBS Module</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../earthdata.html">Earthdata Module</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../ocean.html">Ocean Colour Module</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../utils.html">Utilities</a></li>
 </ul>
 

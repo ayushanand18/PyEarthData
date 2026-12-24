@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Ocean Colour Module &#8212; PyEarthData 1.2.1.dev4+g49ccec69b documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
+    <script src="_static/documentation_options.js?v=c3c1d5b4"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Utilities" href="utils.html" />
+    <link rel="prev" title="ERA5 Module" href="era5.html" />
+   
+  <link rel="stylesheet" href="_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="ocean-colour-module">
+<span id="ocean"></span><h1>Ocean Colour Module<a class="headerlink" href="#ocean-colour-module" title="Link to this heading">¶</a></h1>
+<p>MODIS-Aqua Level-3 mapped ocean products (OBPG, 4 km SMI) for
+quantitative ocean-colour analysis of any region, period and
+measure — chlorophyll-a, diffuse attenuation, particulate carbon,
+PAR, fluorescence, reflectance, inherent optical properties and
+sea-surface temperature (see <code class="docutils literal notranslate"><span class="pre">PRODUCTS</span></code>). Every number comes
+from the NetCDF values, never from GIBS tile colours. NetCDF
+helpers need the <code class="docutils literal notranslate"><span class="pre">xarray</span></code> extra, time-series helpers need
+<code class="docutils literal notranslate"><span class="pre">dataframe</span></code>, and plotting helpers need <code class="docutils literal notranslate"><span class="pre">plot</span></code>.</p>
+<dl class="py function" id="module-pyearthdata.ocean">
+<dt class="sig sig-object py" id="pyearthdata.ocean.list_products">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">list_products</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#list_products"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.list_products" title="Link to this definition">¶</a></dt>
+<dd><p>List every ocean measure this module supports.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>[dict] <code class="docutils literal notranslate"><span class="pre">{key:</span> <span class="pre">Product}</span></code> copy of <a class="reference internal" href="#pyearthdata.ocean.PRODUCTS" title="pyearthdata.ocean.PRODUCTS"><code class="xref py py-data docutils literal notranslate"><span class="pre">PRODUCTS</span></code></a>;
+each <a class="reference internal" href="#pyearthdata.ocean.Product" title="pyearthdata.ocean.Product"><code class="xref py py-class docutils literal notranslate"><span class="pre">Product</span></code></a> carries the CMR <code class="docutils literal notranslate"><span class="pre">short_name</span></code>,
+default NetCDF <code class="docutils literal notranslate"><span class="pre">variable</span></code>, <code class="docutils literal notranslate"><span class="pre">units</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code>
+and reprocessing <code class="docutils literal notranslate"><span class="pre">version</span></code>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">prod</span> <span class="ow">in</span> <span class="n">ocean</span><span class="o">.</span><span class="n">list_products</span><span class="p">()</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">prod</span><span class="o">.</span><span class="n">short_name</span><span class="p">,</span> <span class="n">prod</span><span class="o">.</span><span class="n">variable</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.product_info">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">product_info</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">product</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#product_info"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.product_info" title="Link to this definition">¶</a></dt>
+<dd><p>Resolve a measure handle to its <a class="reference internal" href="#pyearthdata.ocean.Product" title="pyearthdata.ocean.Product"><code class="xref py py-class docutils literal notranslate"><span class="pre">Product</span></code></a> record.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>product</strong> – [string or Product] A <a class="reference internal" href="#pyearthdata.ocean.PRODUCTS" title="pyearthdata.ocean.PRODUCTS"><code class="xref py py-data docutils literal notranslate"><span class="pre">PRODUCTS</span></code></a> key
+(<code class="docutils literal notranslate"><span class="pre">&quot;chl&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;kd&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;sst&quot;</span></code>, …), a CMR <code class="docutils literal notranslate"><span class="pre">short_name</span></code>
+(<code class="docutils literal notranslate"><span class="pre">&quot;MODISA_L3m_KD&quot;</span></code>), a default variable name
+(<code class="docutils literal notranslate"><span class="pre">&quot;Kd_490&quot;</span></code>), or a <a class="reference internal" href="#pyearthdata.ocean.Product" title="pyearthdata.ocean.Product"><code class="xref py py-class docutils literal notranslate"><span class="pre">Product</span></code></a> (returned unchanged).</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[Product] The registry record.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – For an unknown handle, listing valid keys.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">info</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">product_info</span><span class="p">(</span><span class="s2">"kd"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">info</span><span class="o">.</span><span class="n">short_name</span><span class="p">,</span> <span class="n">info</span><span class="o">.</span><span class="n">variable</span><span class="p">,</span> <span class="n">info</span><span class="o">.</span><span class="n">units</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.search_product">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">search_product</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">product</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">page_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_pages</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#search_product"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.search_product" title="Link to this definition">¶</a></dt>
+<dd><p>Search granules of one ocean measure across all CMR pages.</p>
+<p>Pins the collection for <code class="docutils literal notranslate"><span class="pre">product</span></code> (see <a class="reference internal" href="#pyearthdata.ocean.PRODUCTS" title="pyearthdata.ocean.PRODUCTS"><code class="xref py py-data docutils literal notranslate"><span class="pre">PRODUCTS</span></code></a>) and
+delegates pagination to
+<a class="reference internal" href="earthdata.html#pyearthdata.earthdata.search_granules_all" title="pyearthdata.earthdata.search_granules_all"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.earthdata.search_granules_all()</span></code></a>, so a
+multi-year pull (hundreds of granules) is collected in one call
+instead of a single 20-result page. Searching needs no token.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>product</strong> – Measure handle, as in <a class="reference internal" href="#pyearthdata.ocean.product_info" title="pyearthdata.ocean.product_info"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_info()</span></code></a>
+(<code class="docutils literal notranslate"><span class="pre">&quot;chl&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;kd&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;sst&quot;</span></code>, …).</p></li>
+<li><p><strong>start</strong> – Start date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>end</strong> – End date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] <code class="docutils literal notranslate"><span class="pre">(lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span>
+<span class="pre">lat_max)</span></code> spatial filter. Antimeridian-crossing boxes
+(<code class="docutils literal notranslate"><span class="pre">lon_min</span> <span class="pre">&gt;</span> <span class="pre">lon_max</span></code>) cannot be expressed as a CMR
+<code class="docutils literal notranslate"><span class="pre">bounding_box</span></code>; pass <code class="docutils literal notranslate"><span class="pre">None</span></code> here and subset locally with
+<a class="reference internal" href="#pyearthdata.ocean.subset_bbox" title="pyearthdata.ocean.subset_bbox"><code class="xref py py-func docutils literal notranslate"><span class="pre">subset_bbox()</span></code></a> instead.</p></li>
+<li><p><strong>page_size</strong> – [integer] Granules per CMR page.</p></li>
+<li><p><strong>max_pages</strong> – [integer or None] Safety cap on pages.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] Merged CMR JSON (<code class="docutils literal notranslate"><span class="pre">hits</span></code> + <code class="docutils literal notranslate"><span class="pre">feed.entry</span></code>).</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">res</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">search_product</span><span class="p">(</span><span class="s2">"kd"</span><span class="p">,</span> <span class="s2">"2020-08-01"</span><span class="p">,</span> <span class="s2">"2020-08-31"</span><span class="p">)</span>
+<span class="n">urls</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">product_urls</span><span class="p">(</span><span class="n">res</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="s2">"kd"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.product_urls">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">product_urls</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">search_result</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">product</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'chl'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temporal_resolution</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">resolution</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'4km'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#product_urls"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.product_urls" title="Link to this definition">¶</a></dt>
+<dd><p>Extract <code class="docutils literal notranslate"><span class="pre">.nc</span></code> data URLs for one measure from a granule search.</p>
+<p><a class="reference internal" href="earthdata.html#pyearthdata.earthdata.granule_urls" title="pyearthdata.earthdata.granule_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.earthdata.granule_urls()</span></code></a> returns every data
+link (including browse/metadata); this helper keeps NetCDF
+granules for one variable only and can restrict to one
+compositing period so a daily pull never silently mixes 8-day
+files. Mission aggregates (<code class="docutils literal notranslate"><span class="pre">.CU.</span></code> cumulative, <code class="docutils literal notranslate"><span class="pre">.MC.</span></code>
+multi-year climatology) are always excluded — a dated search
+overlaps them, but they are mission-long files, not dated
+composites. Live CMR returns both 4 km and 9 km mappings per
+period, so <code class="docutils literal notranslate"><span class="pre">resolution</span></code> defaults to 4 km. Multi-variable
+collections (RRS, IOP, FLH) hold one granule per variable; the
+<code class="docutils literal notranslate"><span class="pre">variable</span></code> filter (default: the product’s default variable)
+keeps only that measure’s files.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>search_result</strong> – [dict] Result of <a class="reference internal" href="#pyearthdata.ocean.search_product" title="pyearthdata.ocean.search_product"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_product()</span></code></a>
+or <a class="reference internal" href="earthdata.html#pyearthdata.earthdata.search_granules_all" title="pyearthdata.earthdata.search_granules_all"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.earthdata.search_granules_all()</span></code></a>.</p></li>
+<li><p><strong>product</strong> – Measure handle, as in <a class="reference internal" href="#pyearthdata.ocean.product_info" title="pyearthdata.ocean.product_info"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_info()</span></code></a>.</p></li>
+<li><p><strong>temporal_resolution</strong> – [string or None] <code class="docutils literal notranslate"><span class="pre">&quot;daily&quot;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&quot;8day&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;monthly&quot;</span></code> (aliases accepted, e.g.
+<code class="docutils literal notranslate"><span class="pre">&quot;8-day&quot;</span></code>). <code class="docutils literal notranslate"><span class="pre">None</span></code> keeps every dated <code class="docutils literal notranslate"><span class="pre">.nc</span></code> granule.</p></li>
+<li><p><strong>resolution</strong> – [string or None] Spatial mapping to keep,
+<code class="docutils literal notranslate"><span class="pre">&quot;4km&quot;</span></code> (default) or <code class="docutils literal notranslate"><span class="pre">&quot;9km&quot;</span></code>; <code class="docutils literal notranslate"><span class="pre">None</span></code> keeps both.</p></li>
+<li><p><strong>variable</strong> – [string or None] NetCDF variable whose
+granules to keep (matched as <code class="docutils literal notranslate"><span class="pre">.&lt;variable&gt;.</span></code> in the file
+name). <code class="docutils literal notranslate"><span class="pre">None</span></code> uses the product’s default variable; pass
+<code class="docutils literal notranslate"><span class="pre">&quot;&quot;</span></code> to keep every variable in the collection.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] De-duplicated <code class="docutils literal notranslate"><span class="pre">.nc</span></code> URLs in search order.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">urls</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">product_urls</span><span class="p">(</span><span class="n">res</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="s2">"kd"</span><span class="p">,</span>
+                          <span class="n">temporal_resolution</span><span class="o">=</span><span class="s2">"8day"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.search_product_urls">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">search_product_urls</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">product</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temporal_resolution</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">resolution</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'4km'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#search_product_urls"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.search_product_urls" title="Link to this definition">¶</a></dt>
+<dd><p>Search granules of one measure and return their <code class="docutils literal notranslate"><span class="pre">.nc</span></code> URLs.</p>
+<p>Convenience composition of <a class="reference internal" href="#pyearthdata.ocean.search_product" title="pyearthdata.ocean.search_product"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_product()</span></code></a> and
+<a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a> — the one-liner to call before
+<a class="reference internal" href="#pyearthdata.ocean.plan_download" title="pyearthdata.ocean.plan_download"><code class="xref py py-func docutils literal notranslate"><span class="pre">plan_download()</span></code></a> / downloading.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>product</strong> – Measure handle, as in <a class="reference internal" href="#pyearthdata.ocean.product_info" title="pyearthdata.ocean.product_info"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_info()</span></code></a>.</p></li>
+<li><p><strong>start</strong> – Start date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>end</strong> – End date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] Spatial filter, as in
+<a class="reference internal" href="#pyearthdata.ocean.search_product" title="pyearthdata.ocean.search_product"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_product()</span></code></a>.</p></li>
+<li><p><strong>temporal_resolution</strong> – As in <a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a>.</p></li>
+<li><p><strong>resolution</strong> – As in <a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a>.</p></li>
+<li><p><strong>variable</strong> – As in <a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] De-duplicated <code class="docutils literal notranslate"><span class="pre">.nc</span></code> download URLs.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">urls</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">search_product_urls</span><span class="p">(</span>
+    <span class="s2">"kd"</span><span class="p">,</span> <span class="s2">"2020-08-01"</span><span class="p">,</span> <span class="s2">"2020-10-31"</span><span class="p">,</span>
+    <span class="n">temporal_resolution</span><span class="o">=</span><span class="s2">"daily"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.search_chlorophyll">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">search_chlorophyll</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">start</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">page_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_pages</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#search_chlorophyll"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.search_chlorophyll" title="Link to this definition">¶</a></dt>
+<dd><p>Search MODIS-Aqua L3m chlorophyll granules across all CMR pages.</p>
+<p>Chlorophyll-a convenience wrapper over <a class="reference internal" href="#pyearthdata.ocean.search_product" title="pyearthdata.ocean.search_product"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_product()</span></code></a>
+pinned to <a class="reference internal" href="#pyearthdata.ocean.COLLECTION_SHORT_NAME" title="pyearthdata.ocean.COLLECTION_SHORT_NAME"><code class="xref py py-data docutils literal notranslate"><span class="pre">COLLECTION_SHORT_NAME</span></code></a> (<code class="docutils literal notranslate"><span class="pre">MODISA_L3m_CHL</span></code>).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>start</strong> – Start date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>end</strong> – End date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] Spatial filter, as in
+<a class="reference internal" href="#pyearthdata.ocean.search_product" title="pyearthdata.ocean.search_product"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_product()</span></code></a>.</p></li>
+<li><p><strong>page_size</strong> – [integer] Granules per CMR page.</p></li>
+<li><p><strong>max_pages</strong> – [integer or None] Safety cap on pages.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] Merged CMR JSON (<code class="docutils literal notranslate"><span class="pre">hits</span></code> + <code class="docutils literal notranslate"><span class="pre">feed.entry</span></code>).</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">res</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">search_chlorophyll</span><span class="p">(</span><span class="s2">"2020-08-01"</span><span class="p">,</span> <span class="s2">"2020-08-31"</span><span class="p">)</span>
+<span class="n">urls</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">chlorophyll_urls</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.chlorophyll_urls">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">chlorophyll_urls</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">search_result</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temporal_resolution</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">resolution</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'4km'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#chlorophyll_urls"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.chlorophyll_urls" title="Link to this definition">¶</a></dt>
+<dd><p>Extract <code class="docutils literal notranslate"><span class="pre">.nc</span></code> data URLs from a chlorophyll granule search.</p>
+<p>Chlorophyll-a convenience wrapper over <a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>search_result</strong> – [dict] Result of <a class="reference internal" href="#pyearthdata.ocean.search_chlorophyll" title="pyearthdata.ocean.search_chlorophyll"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_chlorophyll()</span></code></a>.</p></li>
+<li><p><strong>temporal_resolution</strong> – As in <a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a>.</p></li>
+<li><p><strong>resolution</strong> – As in <a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] De-duplicated <code class="docutils literal notranslate"><span class="pre">.nc</span></code> URLs in search order.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">urls</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">chlorophyll_urls</span><span class="p">(</span><span class="n">res</span><span class="p">,</span> <span class="n">temporal_resolution</span><span class="o">=</span><span class="s2">"8day"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.search_chlorophyll_urls">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">search_chlorophyll_urls</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">start</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">end</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temporal_resolution</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">resolution</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'4km'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#search_chlorophyll_urls"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.search_chlorophyll_urls" title="Link to this definition">¶</a></dt>
+<dd><p>Search chlorophyll granules and return their <code class="docutils literal notranslate"><span class="pre">.nc</span></code> URLs.</p>
+<p>Chlorophyll-a convenience wrapper over <a class="reference internal" href="#pyearthdata.ocean.search_product_urls" title="pyearthdata.ocean.search_product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_product_urls()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>start</strong> – Start date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>end</strong> – End date (YYYY-MM-DD or <code class="docutils literal notranslate"><span class="pre">datetime.date</span></code>).</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] Spatial filter, as in
+<a class="reference internal" href="#pyearthdata.ocean.search_chlorophyll" title="pyearthdata.ocean.search_chlorophyll"><code class="xref py py-func docutils literal notranslate"><span class="pre">search_chlorophyll()</span></code></a>.</p></li>
+<li><p><strong>temporal_resolution</strong> – As in <a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a>.</p></li>
+<li><p><strong>resolution</strong> – As in <a class="reference internal" href="#pyearthdata.ocean.product_urls" title="pyearthdata.ocean.product_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_urls()</span></code></a>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[list] De-duplicated <code class="docutils literal notranslate"><span class="pre">.nc</span></code> download URLs.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">urls</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">search_chlorophyll_urls</span><span class="p">(</span>
+    <span class="s2">"2020-08-01"</span><span class="p">,</span> <span class="s2">"2020-10-31"</span><span class="p">,</span> <span class="n">temporal_resolution</span><span class="o">=</span><span class="s2">"daily"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.plan_download">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">plan_download</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">urls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dest_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'.'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">avg_mb_per_file</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#plan_download"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.plan_download" title="Link to this definition">¶</a></dt>
+<dd><p>Summarise a pending granule download before any bytes move.</p>
+<p>Logs (and returns) the file count and, when a per-file size
+estimate is supplied or derivable from files already on disk,
+the approximate total volume. Call this before
+<a class="reference internal" href="earthdata.html#pyearthdata.earthdata.download_urls" title="pyearthdata.earthdata.download_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.earthdata.download_urls()</span></code></a> so a
+100s-of-files pull is never a surprise. Prefer 8-day or monthly
+granules for multi-year work: at 4 km a global daily L3m file
+is tens of MB, so many years of dailies is intractable while
+8-day composites are ~1/8 the count.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>urls</strong> – [list] Download URLs, e.g. from
+<a class="reference internal" href="#pyearthdata.ocean.chlorophyll_urls" title="pyearthdata.ocean.chlorophyll_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">chlorophyll_urls()</span></code></a>.</p></li>
+<li><p><strong>dest_dir</strong> – [string or path-like] Intended download dir;
+files already present are measured for a size estimate.</p></li>
+<li><p><strong>avg_mb_per_file</strong> – [float or None] Assumed mean file size
+in MB when no local sample exists. OBPG 4 km L3m <code class="docutils literal notranslate"><span class="pre">.nc</span></code>
+files are typically ~5-30 MB depending on period/compression.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] <code class="docutils literal notranslate"><span class="pre">count</span></code>, <code class="docutils literal notranslate"><span class="pre">existing</span></code>, <code class="docutils literal notranslate"><span class="pre">pending</span></code>,
+<code class="docutils literal notranslate"><span class="pre">est_total_mb</span></code> (<code class="docutils literal notranslate"><span class="pre">None</span></code> if unknowable), <code class="docutils literal notranslate"><span class="pre">dest_dir</span></code>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">plan</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">plan_download</span><span class="p">(</span><span class="n">urls</span><span class="p">,</span> <span class="s2">"data/"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">plan</span><span class="p">[</span><span class="s2">"count"</span><span class="p">],</span> <span class="s2">"granules to fetch"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.summarize_download">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">summarize_download</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">urls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dest_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'.'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">avg_mb_per_file</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pyearthdata.ocean.summarize_download" title="Link to this definition">¶</a></dt>
+<dd><p>Summarise a pending granule download before any bytes move.</p>
+<p>Logs (and returns) the file count and, when a per-file size
+estimate is supplied or derivable from files already on disk,
+the approximate total volume. Call this before
+<a class="reference internal" href="earthdata.html#pyearthdata.earthdata.download_urls" title="pyearthdata.earthdata.download_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.earthdata.download_urls()</span></code></a> so a
+100s-of-files pull is never a surprise. Prefer 8-day or monthly
+granules for multi-year work: at 4 km a global daily L3m file
+is tens of MB, so many years of dailies is intractable while
+8-day composites are ~1/8 the count.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>urls</strong> – [list] Download URLs, e.g. from
+<a class="reference internal" href="#pyearthdata.ocean.chlorophyll_urls" title="pyearthdata.ocean.chlorophyll_urls"><code class="xref py py-func docutils literal notranslate"><span class="pre">chlorophyll_urls()</span></code></a>.</p></li>
+<li><p><strong>dest_dir</strong> – [string or path-like] Intended download dir;
+files already present are measured for a size estimate.</p></li>
+<li><p><strong>avg_mb_per_file</strong> – [float or None] Assumed mean file size
+in MB when no local sample exists. OBPG 4 km L3m <code class="docutils literal notranslate"><span class="pre">.nc</span></code>
+files are typically ~5-30 MB depending on period/compression.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] <code class="docutils literal notranslate"><span class="pre">count</span></code>, <code class="docutils literal notranslate"><span class="pre">existing</span></code>, <code class="docutils literal notranslate"><span class="pre">pending</span></code>,
+<code class="docutils literal notranslate"><span class="pre">est_total_mb</span></code> (<code class="docutils literal notranslate"><span class="pre">None</span></code> if unknowable), <code class="docutils literal notranslate"><span class="pre">dest_dir</span></code>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">plan</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">plan_download</span><span class="p">(</span><span class="n">urls</span><span class="p">,</span> <span class="s2">"data/"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">plan</span><span class="p">[</span><span class="s2">"count"</span><span class="p">],</span> <span class="s2">"granules to fetch"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.open_ocean">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">open_ocean</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">paths</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">product</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'chl'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#open_ocean"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.open_ocean" title="Link to this definition">¶</a></dt>
+<dd><p>Open downloaded L3m <code class="docutils literal notranslate"><span class="pre">.nc</span></code> files of one measure, time-stacked.</p>
+<p>Mirrors <a class="reference internal" href="era5.html#pyearthdata.era5.open_dataset" title="pyearthdata.era5.open_dataset"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.era5.open_dataset()</span></code></a> error style: xarray
+is lazy-imported with the <code class="docutils literal notranslate"><span class="pre">PyEarthData[xarray]</span></code> install hint.
+Each file contributes one time step (resolved from its <code class="docutils literal notranslate"><span class="pre">time</span></code>
+coordinate, OBPG global attributes, or filename — see
+<code class="xref py py-func docutils literal notranslate"><span class="pre">_dataset_time()</span></code>); files are sorted by that time and
+concatenated. Fill/invalid values of the measure are masked to
+NaN (file <code class="docutils literal notranslate"><span class="pre">valid_min</span></code>/<code class="docutils literal notranslate"><span class="pre">valid_max</span></code> honoured), and the result
+is optionally subset to <code class="docutils literal notranslate"><span class="pre">bbox</span></code> (wrap-aware, see
+<a class="reference internal" href="#pyearthdata.ocean.subset_bbox" title="pyearthdata.ocean.subset_bbox"><code class="xref py py-func docutils literal notranslate"><span class="pre">subset_bbox()</span></code></a>). Requires the <code class="docutils literal notranslate"><span class="pre">xarray</span></code> extra.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>paths</strong> – [list] Downloaded <code class="docutils literal notranslate"><span class="pre">.nc</span></code> paths (a single path is
+also accepted).</p></li>
+<li><p><strong>product</strong> – Measure handle, as in <a class="reference internal" href="#pyearthdata.ocean.product_info" title="pyearthdata.ocean.product_info"><code class="xref py py-func docutils literal notranslate"><span class="pre">product_info()</span></code></a>;
+supplies the default variable and units.</p></li>
+<li><p><strong>variable</strong> – [string or None] Variable to keep. <code class="docutils literal notranslate"><span class="pre">None</span></code>
+uses the product’s default variable (e.g. <code class="docutils literal notranslate"><span class="pre">Rrs_443</span></code> for
+<code class="docutils literal notranslate"><span class="pre">product=&quot;rrs&quot;</span></code>); pass another name (<code class="docutils literal notranslate"><span class="pre">&quot;Rrs_488&quot;</span></code>) for
+multi-variable collections.</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] Optional subset box; may cross the
+antimeridian.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">xarray.Dataset</span></code> with dimensions <code class="docutils literal notranslate"><span class="pre">(time,</span> <span class="pre">lat,</span> <span class="pre">lon)</span></code>
+and the single variable, sorted by time.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ds</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">open_ocean</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">"data"</span><span class="p">)</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.nc"</span><span class="p">)),</span>
+                      <span class="n">product</span><span class="o">=</span><span class="s2">"kd"</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mi">150</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="o">-</span><span class="mi">130</span><span class="p">,</span> <span class="mi">60</span><span class="p">))</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.open_chlorophyll">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">open_chlorophyll</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">paths</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'chlor_a'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#open_chlorophyll"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.open_chlorophyll" title="Link to this definition">¶</a></dt>
+<dd><p>Open downloaded chlorophyll <code class="docutils literal notranslate"><span class="pre">.nc</span></code> files, time-stacked.</p>
+<p>Chlorophyll-a convenience wrapper over <a class="reference internal" href="#pyearthdata.ocean.open_ocean" title="pyearthdata.ocean.open_ocean"><code class="xref py py-func docutils literal notranslate"><span class="pre">open_ocean()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>paths</strong> – [list] Downloaded <code class="docutils literal notranslate"><span class="pre">.nc</span></code> paths.</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] Optional wrap-aware subset box.</p></li>
+<li><p><strong>variable</strong> – [string] Variable to keep (default
+<a class="reference internal" href="#pyearthdata.ocean.VARIABLE" title="pyearthdata.ocean.VARIABLE"><code class="xref py py-data docutils literal notranslate"><span class="pre">VARIABLE</span></code></a>).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">xarray.Dataset</span></code> with dimensions <code class="docutils literal notranslate"><span class="pre">(time,</span> <span class="pre">lat,</span> <span class="pre">lon)</span></code>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ds</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">open_chlorophyll</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="s2">"data"</span><span class="p">)</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.nc"</span><span class="p">)))</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.subset_bbox">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">subset_bbox</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ds</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'chlor_a'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#subset_bbox"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.subset_bbox" title="Link to this definition">¶</a></dt>
+<dd><p>Subset a dataset to a bbox, aware of the antimeridian.</p>
+<p>This is the wrap-aware counterpart to plain <code class="docutils literal notranslate"><span class="pre">.sel()</span></code> slicing:
+a crossing box (<code class="docutils literal notranslate"><span class="pre">lon_min</span> <span class="pre">&gt;</span> <span class="pre">lon_max</span></code>, e.g. <code class="docutils literal notranslate"><span class="pre">(170,</span> <span class="pre">50,</span> <span class="pre">-170,</span>
+<span class="pre">60)</span></code>) is split into <code class="docutils literal notranslate"><span class="pre">[lon_min,</span> <span class="pre">180]</span></code> and <code class="docutils literal notranslate"><span class="pre">[-180,</span> <span class="pre">lon_max]</span></code>
+slices concatenated along longitude. Non-crossing boxes defer to
+<a class="reference internal" href="utils.html#pyearthdata.utils.validate_bbox" title="pyearthdata.utils.validate_bbox"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.utils.validate_bbox()</span></code></a>, so inverted latitudes
+still fail. <code class="docutils literal notranslate"><span class="pre">utils.validate_bbox</span></code> itself is deliberately not
+changed — its strict semantics guard every other module.</p>
+<p>Longitudes stored as 0-360 are first normalised to [-180, 180).
+Latitude slices handle both ascending and descending <code class="docutils literal notranslate"><span class="pre">lat</span></code>
+coordinates (OBPG L3m stores north-to-south).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ds</strong> – <code class="docutils literal notranslate"><span class="pre">xarray.Dataset</span></code> with <code class="docutils literal notranslate"><span class="pre">lat</span></code>/<code class="docutils literal notranslate"><span class="pre">lon</span></code> coordinates.</p></li>
+<li><p><strong>bbox</strong> – [tuple] <code class="docutils literal notranslate"><span class="pre">(lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span> <span class="pre">lat_max)</span></code>;
+<code class="docutils literal notranslate"><span class="pre">lon_min</span> <span class="pre">&gt;</span> <span class="pre">lon_max</span></code> means the box crosses 180/-180.</p></li>
+<li><p><strong>variable</strong> – [string] Variable kept in the result (other
+data variables are dropped for memory). Pass <code class="docutils literal notranslate"><span class="pre">None</span></code> to
+keep the whole dataset.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">xarray.Dataset</span></code> subset (possibly empty in lon/lat).</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">sub</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">subset_bbox</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="p">(</span><span class="mf">170.0</span><span class="p">,</span> <span class="mf">50.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">170.0</span><span class="p">,</span> <span class="mf">60.0</span><span class="p">))</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.bbox_crosses_antimeridian">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">bbox_crosses_antimeridian</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bbox</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#bbox_crosses_antimeridian"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.bbox_crosses_antimeridian" title="Link to this definition">¶</a></dt>
+<dd><p>Return True when a bbox wraps the antimeridian.</p>
+<p>A crossing box has <code class="docutils literal notranslate"><span class="pre">lon_min</span> <span class="pre">&gt;</span> <span class="pre">lon_max</span></code> (e.g.
+<code class="docutils literal notranslate"><span class="pre">(170,</span> <span class="pre">50,</span> <span class="pre">-170,</span> <span class="pre">60)</span></code> spans 170E through 180 to 170W).
+<a class="reference internal" href="utils.html#pyearthdata.utils.validate_bbox" title="pyearthdata.utils.validate_bbox"><code class="xref py py-func docutils literal notranslate"><span class="pre">pyearthdata.utils.validate_bbox()</span></code></a> rejects such boxes, so
+CMR searches cannot use them — but local subsetting can, via
+<a class="reference internal" href="#pyearthdata.ocean.subset_bbox" title="pyearthdata.ocean.subset_bbox"><code class="xref py py-func docutils literal notranslate"><span class="pre">subset_bbox()</span></code></a>. Plain <code class="docutils literal notranslate"><span class="pre">lon_min</span> <span class="pre">==</span> <span class="pre">lon_max</span></code> is not crossing.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>bbox</strong> – [tuple] <code class="docutils literal notranslate"><span class="pre">(lon_min,</span> <span class="pre">lat_min,</span> <span class="pre">lon_max,</span> <span class="pre">lat_max)</span></code>.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[bool] True for a wrap-crossing box.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ocean</span><span class="o">.</span><span class="n">bbox_crosses_antimeridian</span><span class="p">((</span><span class="mi">170</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="o">-</span><span class="mi">170</span><span class="p">,</span> <span class="mi">60</span><span class="p">))</span>  <span class="c1"># True</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.region_timeseries">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">region_timeseries</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ds</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'chlor_a'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#region_timeseries"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.region_timeseries" title="Link to this definition">¶</a></dt>
+<dd><p>Cosine-latitude weighted spatial statistics per time step.</p>
+<p>For every time slice this computes the weighted mean (weights
+<code class="docutils literal notranslate"><span class="pre">cos(latitude)</span></code>, so high-latitude pixels do not dominate), the
+plain median, and — critically — the valid-pixel fraction, so
+cloud/land gaps stay visible instead of silently biasing the
+mean. Fill/invalid values must already be NaN (see
+<a class="reference internal" href="#pyearthdata.ocean.open_chlorophyll" title="pyearthdata.ocean.open_chlorophyll"><code class="xref py py-func docutils literal notranslate"><span class="pre">open_chlorophyll()</span></code></a>); NaNs are excluded from every statistic
+and counted against coverage. Requires the <code class="docutils literal notranslate"><span class="pre">dataframe</span></code> extra
+(pandas) and, for the dataset itself, <code class="docutils literal notranslate"><span class="pre">xarray</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ds</strong> – <code class="docutils literal notranslate"><span class="pre">xarray.Dataset</span></code> from <a class="reference internal" href="#pyearthdata.ocean.open_ocean" title="pyearthdata.ocean.open_ocean"><code class="xref py py-func docutils literal notranslate"><span class="pre">open_ocean()</span></code></a> (or any
+dataset with <code class="docutils literal notranslate"><span class="pre">(time,</span> <span class="pre">lat,</span> <span class="pre">lon)</span></code> and the variable).</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] Optional wrap-aware subset applied
+first (see <a class="reference internal" href="#pyearthdata.ocean.subset_bbox" title="pyearthdata.ocean.subset_bbox"><code class="xref py py-func docutils literal notranslate"><span class="pre">subset_bbox()</span></code></a>).</p></li>
+<li><p><strong>variable</strong> – [string] Variable to summarise.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code> indexed by <code class="docutils literal notranslate"><span class="pre">time</span></code> with columns
+<code class="docutils literal notranslate"><span class="pre">&lt;variable&gt;_mean</span></code> (cosine-weighted), <code class="docutils literal notranslate"><span class="pre">&lt;variable&gt;_median</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&lt;variable&gt;_std</span></code> (cosine-weighted), <code class="docutils literal notranslate"><span class="pre">valid_fraction</span></code>
+(0-1), <code class="docutils literal notranslate"><span class="pre">n_valid</span></code> and <code class="docutils literal notranslate"><span class="pre">n_total</span></code>. For the default
+variable these are <code class="docutils literal notranslate"><span class="pre">chlor_a_mean</span></code> etc.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">frame</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">region_timeseries</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mi">150</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="o">-</span><span class="mi">130</span><span class="p">,</span> <span class="mi">60</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">frame</span><span class="p">[[</span><span class="s2">"chlor_a_mean"</span><span class="p">,</span> <span class="s2">"valid_fraction"</span><span class="p">]]</span><span class="o">.</span><span class="n">head</span><span class="p">())</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.climatology_anomaly">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">climatology_anomaly</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">series</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">event_year</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">baseline_years</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">period</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'doy'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">value_col</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#climatology_anomaly"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.climatology_anomaly" title="Link to this definition">¶</a></dt>
+<dd><p>Baseline climatology and event-year anomaly for one region.</p>
+<p>Groups a region time series (see <a class="reference internal" href="#pyearthdata.ocean.region_timeseries" title="pyearthdata.ocean.region_timeseries"><code class="xref py py-func docutils literal notranslate"><span class="pre">region_timeseries()</span></code></a>) into
+calendar periods, builds the baseline mean/std from
+<code class="docutils literal notranslate"><span class="pre">baseline_years</span></code>, then aligns the <code class="docutils literal notranslate"><span class="pre">event_year</span></code> observations
+to that climatology. Anomalies are reported in the measure’s
+own units and percent, and the event valid-pixel fraction
+travels alongside so cloudy periods cannot masquerade as
+signal. Requires pandas.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>series</strong> – <code class="docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code> indexed by time with
+<code class="docutils literal notranslate"><span class="pre">value_col</span></code> and <code class="docutils literal notranslate"><span class="pre">valid_fraction</span></code> columns.</p></li>
+<li><p><strong>event_year</strong> – [integer or None] Year treated as the event.
+<code class="docutils literal notranslate"><span class="pre">None</span></code> (default) uses the latest year in <code class="docutils literal notranslate"><span class="pre">series</span></code>.</p></li>
+<li><p><strong>baseline_years</strong> – [iterable or None] Baseline years.
+<code class="docutils literal notranslate"><span class="pre">None</span></code> (default) uses every year except <code class="docutils literal notranslate"><span class="pre">event_year</span></code>.</p></li>
+<li><p><strong>period</strong> – Binning for the climatology: <code class="docutils literal notranslate"><span class="pre">&quot;doy&quot;</span></code> (default),
+<code class="docutils literal notranslate"><span class="pre">&quot;month&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;8day&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;month-day&quot;</span></code> or a callable
+<code class="docutils literal notranslate"><span class="pre">Timestamp</span> <span class="pre">-&gt;</span> <span class="pre">hashable</span></code>. Use <code class="docutils literal notranslate"><span class="pre">&quot;8day&quot;</span></code> for 8-day composites
+and <code class="docutils literal notranslate"><span class="pre">&quot;doy&quot;</span></code>/<code class="docutils literal notranslate"><span class="pre">&quot;month-day&quot;</span></code> for daily series.</p></li>
+<li><p><strong>value_col</strong> – [string or None] Measure column to analyse
+(e.g. <code class="docutils literal notranslate"><span class="pre">&quot;chlor_a_mean&quot;</span></code>). <code class="docutils literal notranslate"><span class="pre">None</span></code> uses the frame’s first
+<code class="docutils literal notranslate"><span class="pre">&lt;variable&gt;_mean</span></code> column.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code> indexed by event time with columns
+<code class="docutils literal notranslate"><span class="pre">period</span></code>, <code class="docutils literal notranslate"><span class="pre">event</span></code> (event mean), <code class="docutils literal notranslate"><span class="pre">baseline_mean</span></code>,
+<code class="docutils literal notranslate"><span class="pre">baseline_std</span></code>, <code class="docutils literal notranslate"><span class="pre">baseline_n</span></code> (baseline obs per period),
+<code class="docutils literal notranslate"><span class="pre">anomaly</span></code> (event - baseline, measure units), <code class="docutils literal notranslate"><span class="pre">anomaly_pct</span></code>
+(percent vs baseline) and <code class="docutils literal notranslate"><span class="pre">valid_fraction</span></code>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">anom</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">climatology_anomaly</span><span class="p">(</span><span class="n">region_frame</span><span class="p">,</span> <span class="n">event_year</span><span class="o">=</span><span class="mi">2020</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">anom</span><span class="p">[</span><span class="s2">"anomaly_pct"</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">())</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.difference_series">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">difference_series</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">event_anomaly</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">control_anomaly</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">value_col</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'anomaly'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#difference_series"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.difference_series" title="Link to this definition">¶</a></dt>
+<dd><p>Event-minus-control anomaly difference.</p>
+<p>Aligns two <a class="reference internal" href="#pyearthdata.ocean.climatology_anomaly" title="pyearthdata.ocean.climatology_anomaly"><code class="xref py py-func docutils literal notranslate"><span class="pre">climatology_anomaly()</span></code></a> frames on time (inner
+join, so mismatched compositing never fabricates pairs) and
+returns the differenced series. A localised event signal should
+appear here while region-wide seasonality cancels.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>event_anomaly</strong> – Anomaly frame for the event region.</p></li>
+<li><p><strong>control_anomaly</strong> – Anomaly frame for the control region.</p></li>
+<li><p><strong>value_col</strong> – [string] Column to difference (<code class="docutils literal notranslate"><span class="pre">&quot;anomaly&quot;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&quot;anomaly_pct&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;event&quot;</span></code>).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code> indexed by time with <code class="docutils literal notranslate"><span class="pre">event</span></code>,
+<code class="docutils literal notranslate"><span class="pre">control</span></code> and <code class="docutils literal notranslate"><span class="pre">difference</span></code> (event - control) columns,
+plus both <code class="docutils literal notranslate"><span class="pre">valid_fraction</span></code> columns when present.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">diff</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">difference_series</span><span class="p">(</span><span class="n">event_anom</span><span class="p">,</span> <span class="n">control_anom</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.bloom_metrics">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">bloom_metrics</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">anomaly</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">event_date</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">threshold_std</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">value_col</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'anomaly'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#bloom_metrics"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.bloom_metrics" title="Link to this definition">¶</a></dt>
+<dd><p>Peak, onset and duration of an event from its anomaly frame.</p>
+<p>The peak anomaly (and its percent form/date), the onset lag
+after <code class="docutils literal notranslate"><span class="pre">event_date</span></code> (first post-event exceedance of
+<code class="docutils literal notranslate"><span class="pre">baseline_mean</span> <span class="pre">+</span> <span class="pre">threshold_std</span> <span class="pre">*</span> <span class="pre">baseline_std</span></code>, i.e. baseline
++1 sigma by default), and the duration above that threshold
+(total steps, longest consecutive run, first/last exceedance).
+Steps are the series’ own cadence (days for daily, ~8 days for
+8-day composites); <code class="docutils literal notranslate"><span class="pre">duration_days</span></code> approximates elapsed time
+from the first to last exceedance inclusive of one step. When
+<code class="docutils literal notranslate"><span class="pre">event_date</span></code> is None, onset is the first exceedance in the
+series and <code class="docutils literal notranslate"><span class="pre">onset_lag_days</span></code> is None.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>anomaly</strong> – <code class="docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code> from
+<a class="reference internal" href="#pyearthdata.ocean.climatology_anomaly" title="pyearthdata.ocean.climatology_anomaly"><code class="xref py py-func docutils literal notranslate"><span class="pre">climatology_anomaly()</span></code></a> (needs <code class="docutils literal notranslate"><span class="pre">anomaly</span></code>,
+<code class="docutils literal notranslate"><span class="pre">anomaly_pct</span></code>, <code class="docutils literal notranslate"><span class="pre">baseline_mean</span></code>, <code class="docutils literal notranslate"><span class="pre">baseline_std</span></code>).</p></li>
+<li><p><strong>event_date</strong> – [date or None] Event date (YYYY-MM-DD);
+onset is measured from here. <code class="docutils literal notranslate"><span class="pre">None</span></code> measures onset from
+the start of the series.</p></li>
+<li><p><strong>threshold_std</strong> – [float] Exceedance threshold in baseline
+standard deviations above the baseline mean.</p></li>
+<li><p><strong>value_col</strong> – [string] Column tested for the peak (the
+threshold always uses <code class="docutils literal notranslate"><span class="pre">anomaly</span></code> vs baseline spread).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>[dict] <code class="docutils literal notranslate"><span class="pre">peak_anomaly</span></code>, <code class="docutils literal notranslate"><span class="pre">peak_anomaly_pct</span></code>,
+<code class="docutils literal notranslate"><span class="pre">peak_date</span></code>, <code class="docutils literal notranslate"><span class="pre">peak_event</span></code> (mg/m3), <code class="docutils literal notranslate"><span class="pre">onset_date</span></code>,
+<code class="docutils literal notranslate"><span class="pre">onset_lag_days</span></code>, <code class="docutils literal notranslate"><span class="pre">duration_steps</span></code>,
+<code class="docutils literal notranslate"><span class="pre">duration_longest_steps</span></code>, <code class="docutils literal notranslate"><span class="pre">duration_days</span></code>,
+<code class="docutils literal notranslate"><span class="pre">first_above</span></code>, <code class="docutils literal notranslate"><span class="pre">last_above</span></code>, <code class="docutils literal notranslate"><span class="pre">threshold_std</span></code>,
+<code class="docutils literal notranslate"><span class="pre">n_event_steps</span></code>. Dates are <code class="docutils literal notranslate"><span class="pre">pandas.Timestamp</span></code> or None.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">metrics</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">bloom_metrics</span><span class="p">(</span><span class="n">anom</span><span class="p">,</span> <span class="n">event_date</span><span class="o">=</span><span class="s2">"2020-08-07"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">metrics</span><span class="p">[</span><span class="s2">"peak_anomaly_pct"</span><span class="p">],</span> <span class="n">metrics</span><span class="p">[</span><span class="s2">"onset_lag_days"</span><span class="p">])</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.bloom_extent">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">bloom_extent</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ds</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">threshold</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'chlor_a'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bbox</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#bloom_extent"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.bloom_extent" title="Link to this definition">¶</a></dt>
+<dd><p>Fraction of valid pixels above a concentration threshold.</p>
+<p>Spatial-extent companion to <a class="reference internal" href="#pyearthdata.ocean.bloom_metrics" title="pyearthdata.ocean.bloom_metrics"><code class="xref py py-func docutils literal notranslate"><span class="pre">bloom_metrics()</span></code></a>: per time step,
+the share of valid (non-NaN) pixels whose value exceeds
+<code class="docutils literal notranslate"><span class="pre">threshold</span></code> (in the variable’s units, typically baseline mean
++ 1 sigma for the region). Returns a small DataFrame so extent
+can be plotted and quoted alongside the mean anomaly.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ds</strong> – <code class="docutils literal notranslate"><span class="pre">xarray.Dataset</span></code> from <a class="reference internal" href="#pyearthdata.ocean.open_ocean" title="pyearthdata.ocean.open_ocean"><code class="xref py py-func docutils literal notranslate"><span class="pre">open_ocean()</span></code></a>.</p></li>
+<li><p><strong>threshold</strong> – [float] Threshold in the variable’s units.</p></li>
+<li><p><strong>variable</strong> – [string] Variable to test.</p></li>
+<li><p><strong>bbox</strong> – [tuple or None] Optional wrap-aware subset.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code> indexed by time with
+<code class="docutils literal notranslate"><span class="pre">extent_fraction</span></code>, <code class="docutils literal notranslate"><span class="pre">n_above</span></code>, <code class="docutils literal notranslate"><span class="pre">n_valid</span></code>.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ext</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">bloom_extent</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">threshold</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span>
+                         <span class="n">bbox</span><span class="o">=</span><span class="p">(</span><span class="o">-</span><span class="mi">150</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="o">-</span><span class="mi">130</span><span class="p">,</span> <span class="mi">60</span><span class="p">))</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.plot_anomaly_series">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">plot_anomaly_series</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">anomaly</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ax</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">label</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'Event</span> <span class="pre">region'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">event_date</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">event_label</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'Event'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#plot_anomaly_series"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.plot_anomaly_series" title="Link to this definition">¶</a></dt>
+<dd><p>Plot event series with its baseline band (quantitative, NetCDF).</p>
+<p>Draws the event-year mean and the baseline mean +/- 1 std band
+straight from the NetCDF-derived values. Valid-pixel fraction
+context belongs on a twin axis in the caller if wanted.
+Requires the <code class="docutils literal notranslate"><span class="pre">plot</span></code> extra (matplotlib), lazy-imported with the
+<code class="docutils literal notranslate"><span class="pre">PyEarthData[plot]</span></code> install hint like Pillow/xarray elsewhere.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>anomaly</strong> – <code class="docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code> from
+<a class="reference internal" href="#pyearthdata.ocean.climatology_anomaly" title="pyearthdata.ocean.climatology_anomaly"><code class="xref py py-func docutils literal notranslate"><span class="pre">climatology_anomaly()</span></code></a>.</p></li>
+<li><p><strong>ax</strong> – [matplotlib Axes or None] Axes to draw on; a new
+figure is created when <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
+<li><p><strong>label</strong> – [string] Legend label for the event line.</p></li>
+<li><p><strong>event_date</strong> – [date or None] When given, drawn as a
+vertical line labelled <code class="docutils literal notranslate"><span class="pre">event_label</span></code>.</p></li>
+<li><p><strong>event_label</strong> – [string] Legend label for <code class="docutils literal notranslate"><span class="pre">event_date</span></code>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">matplotlib.axes.Axes</span></code> drawn on.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ax</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">plot_anomaly_series</span><span class="p">(</span><span class="n">anom</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Region A"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.plot_chlorophyll_map">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">plot_chlorophyll_map</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ds</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">time_index</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ax</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'chlor_a'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmax</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">title</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/pyearthdata/ocean.html#plot_chlorophyll_map"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#pyearthdata.ocean.plot_chlorophyll_map" title="Link to this definition">¶</a></dt>
+<dd><p>Plot one time slice of a measure as a quantitative map.</p>
+<p>Colours encode the NetCDF values directly (never GIBS tile
+colours); a colourbar in the variable’s units is attached.
+Despite the historical name, any <code class="docutils literal notranslate"><span class="pre">variable</span></code> can be plotted.
+Requires the <code class="docutils literal notranslate"><span class="pre">plot</span></code> extra (matplotlib) and <code class="docutils literal notranslate"><span class="pre">xarray</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ds</strong> – <code class="docutils literal notranslate"><span class="pre">xarray.Dataset</span></code> from <a class="reference internal" href="#pyearthdata.ocean.open_ocean" title="pyearthdata.ocean.open_ocean"><code class="xref py py-func docutils literal notranslate"><span class="pre">open_ocean()</span></code></a>.</p></li>
+<li><p><strong>time_index</strong> – [integer] Time position to plot.</p></li>
+<li><p><strong>ax</strong> – [matplotlib Axes or None] Axes to draw on.</p></li>
+<li><p><strong>variable</strong> – [string] Variable to plot.</p></li>
+<li><p><strong>vmin</strong> – [float] Colour-scale minimum (variable units).</p></li>
+<li><p><strong>vmax</strong> – [float] Colour-scale maximum (variable units).</p></li>
+<li><p><strong>title</strong> – [string or None] Panel title.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">matplotlib.axes.Axes</span></code> drawn on.</p>
+</dd>
+</dl>
+<p>Usage:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">ax</span> <span class="o">=</span> <span class="n">ocean</span><span class="o">.</span><span class="n">plot_chlorophyll_map</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">time_index</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span>
+                                <span class="n">title</span><span class="o">=</span><span class="s2">"Peak"</span><span class="p">)</span>
+</pre></div>
+</div>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pyearthdata.ocean.plot_map">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">plot_map</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ds</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">time_index</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ax</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'chlor_a'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmax</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">title</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pyearthdata.ocean.plot_map" title="Link to this definition">¶</a></dt>
+<dd><p>Generic alias for <a class="reference internal" href="#pyearthdata.ocean.plot_chlorophyll_map" title="pyearthdata.ocean.plot_chlorophyll_map"><code class="xref py py-func docutils literal notranslate"><span class="pre">plot_chlorophyll_map()</span></code></a> (any variable).</p>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="pyearthdata.ocean.Product">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">Product</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">short_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">variable</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">units</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">description</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">version</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pyearthdata.ocean.Product" title="Link to this definition">¶</a></dt>
+<dd><p>One OBPG Level-3 mapped measure: registry value of <a class="reference internal" href="#pyearthdata.ocean.PRODUCTS" title="pyearthdata.ocean.PRODUCTS"><code class="xref py py-data docutils literal notranslate"><span class="pre">PRODUCTS</span></code></a>.
+<code class="docutils literal notranslate"><span class="pre">key</span></code> is the short handle passed as <code class="docutils literal notranslate"><span class="pre">product=</span></code>; <code class="docutils literal notranslate"><span class="pre">short_name</span></code>
+is the CMR collection; <code class="docutils literal notranslate"><span class="pre">variable</span></code> is the default NetCDF variable
+(multi-variable collections such as RRS/IOP hold one granule per
+variable — pass <code class="docutils literal notranslate"><span class="pre">variable=</span></code> to pick another); <code class="docutils literal notranslate"><span class="pre">units</span></code> is the
+physical unit as stored in the files; <code class="docutils literal notranslate"><span class="pre">version</span></code> is the OBPG
+reprocessing of that collection.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.ocean.PRODUCTS">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">PRODUCTS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'chl':</span> <span class="pre">('chl',</span> <span class="pre">'MODISA_L3m_CHL',</span> <span class="pre">'chlor_a',</span> <span class="pre">'mg/m3',</span> <span class="pre">'Chlorophyll-a</span> <span class="pre">concentration',</span> <span class="pre">'2022.0'),</span> <span class="pre">'flh':</span> <span class="pre">('flh',</span> <span class="pre">'MODISA_L3m_FLH',</span> <span class="pre">'nflh',</span> <span class="pre">'mW/cm2/um/sr',</span> <span class="pre">'Normalised</span> <span class="pre">fluorescence</span> <span class="pre">line</span> <span class="pre">height',</span> <span class="pre">'2022.0'),</span> <span class="pre">'iop':</span> <span class="pre">('iop',</span> <span class="pre">'MODISA_L3m_IOP',</span> <span class="pre">'a_443',</span> <span class="pre">'m^-1',</span> <span class="pre">'Inherent</span> <span class="pre">optical</span> <span class="pre">properties</span> <span class="pre">(a_*/adg_*/aph_*/bbp_*)',</span> <span class="pre">'2022.0'),</span> <span class="pre">'kd':</span> <span class="pre">('kd',</span> <span class="pre">'MODISA_L3m_KD',</span> <span class="pre">'Kd_490',</span> <span class="pre">'m^-1',</span> <span class="pre">'Diffuse</span> <span class="pre">attenuation</span> <span class="pre">coefficient</span> <span class="pre">at</span> <span class="pre">490</span> <span class="pre">nm',</span> <span class="pre">'2022.0'),</span> <span class="pre">'nsst':</span> <span class="pre">('nsst',</span> <span class="pre">'MODISA_L3m_NSST',</span> <span class="pre">'sst',</span> <span class="pre">'degC',</span> <span class="pre">'11</span> <span class="pre">um</span> <span class="pre">nighttime</span> <span class="pre">sea-surface</span> <span class="pre">temperature',</span> <span class="pre">'R2019.0'),</span> <span class="pre">'par':</span> <span class="pre">('par',</span> <span class="pre">'MODISA_L3m_PAR',</span> <span class="pre">'par',</span> <span class="pre">'Einstein/m2/day',</span> <span class="pre">'Photosynthetically</span> <span class="pre">available</span> <span class="pre">radiation',</span> <span class="pre">'2022.0'),</span> <span class="pre">'pic':</span> <span class="pre">('pic',</span> <span class="pre">'MODISA_L3m_PIC',</span> <span class="pre">'pic',</span> <span class="pre">'mol/m3',</span> <span class="pre">'Particulate</span> <span class="pre">inorganic</span> <span class="pre">carbon',</span> <span class="pre">'2022.0'),</span> <span class="pre">'poc':</span> <span class="pre">('poc',</span> <span class="pre">'MODISA_L3m_POC',</span> <span class="pre">'poc',</span> <span class="pre">'mg/m3',</span> <span class="pre">'Particulate</span> <span class="pre">organic</span> <span class="pre">carbon',</span> <span class="pre">'2022.0'),</span> <span class="pre">'rrs':</span> <span class="pre">('rrs',</span> <span class="pre">'MODISA_L3m_RRS',</span> <span class="pre">'Rrs_443',</span> <span class="pre">'sr^-1',</span> <span class="pre">'Remote-sensing</span> <span class="pre">reflectance</span> <span class="pre">(per</span> <span class="pre">band</span> <span class="pre">Rrs_*)',</span> <span class="pre">'2022.0'),</span> <span class="pre">'sst':</span> <span class="pre">('sst',</span> <span class="pre">'MODISA_L3m_SST',</span> <span class="pre">'sst',</span> <span class="pre">'degC',</span> <span class="pre">'11</span> <span class="pre">um</span> <span class="pre">daytime</span> <span class="pre">sea-surface</span> <span class="pre">temperature',</span> <span class="pre">'R2019.0'),</span> <span class="pre">'sst4':</span> <span class="pre">('sst4',</span> <span class="pre">'MODISA_L3m_SST4',</span> <span class="pre">'sst4',</span> <span class="pre">'degC',</span> <span class="pre">'4</span> <span class="pre">um</span> <span class="pre">sea-surface</span> <span class="pre">temperature',</span> <span class="pre">'R2019.0')}</span></span><a class="headerlink" href="#pyearthdata.ocean.PRODUCTS" title="Link to this definition">¶</a></dt>
+<dd><p>All MODIS-Aqua OBPG Level-3 mapped measures this module can use,
+keyed by short handle. Live-verified against the CMR: every
+<code class="docutils literal notranslate"><span class="pre">short_name</span></code> here returns a collection at the listed version.
+Near-real-time (<code class="docutils literal notranslate"><span class="pre">*_NRT</span></code>) twins are deliberately excluded — use
+the science-quality reprocessings above for analysis.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.ocean.COLLECTION_SHORT_NAME">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">COLLECTION_SHORT_NAME</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'MODISA_L3m_CHL'</span></span><a class="headerlink" href="#pyearthdata.ocean.COLLECTION_SHORT_NAME" title="Link to this definition">¶</a></dt>
+<dd><p>CMR <code class="docutils literal notranslate"><span class="pre">short_name</span></code> for the default (chlorophyll-a) collection.
+Live-verified pattern: <code class="docutils literal notranslate"><span class="pre">search_collections(short_name=...)</span></code> and
+<code class="docutils literal notranslate"><span class="pre">search_granules(short_name=...)</span></code> need no token.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.ocean.COLLECTION_VERSION">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">COLLECTION_VERSION</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'2022.0'</span></span><a class="headerlink" href="#pyearthdata.ocean.COLLECTION_VERSION" title="Link to this definition">¶</a></dt>
+<dd><p>OBPG reprocessing version pinned by this module (R2022.0).</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.ocean.COLLECTION_VERSION_LABEL">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">COLLECTION_VERSION_LABEL</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'R2022.0'</span></span><a class="headerlink" href="#pyearthdata.ocean.COLLECTION_VERSION_LABEL" title="Link to this definition">¶</a></dt>
+<dd><p>Human-readable reprocessing label (OBPG <code class="docutils literal notranslate"><span class="pre">R2022.0</span></code>).</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.ocean.VARIABLE">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">VARIABLE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'chlor_a'</span></span><a class="headerlink" href="#pyearthdata.ocean.VARIABLE" title="Link to this definition">¶</a></dt>
+<dd><p>NetCDF variable carrying chlorophyll-a concentration.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.ocean.UNITS">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">UNITS</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'mg/m3'</span></span><a class="headerlink" href="#pyearthdata.ocean.UNITS" title="Link to this definition">¶</a></dt>
+<dd><p>Physical units of <a class="reference internal" href="#pyearthdata.ocean.VARIABLE" title="pyearthdata.ocean.VARIABLE"><code class="xref py py-data docutils literal notranslate"><span class="pre">VARIABLE</span></code></a> in the L3m files.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="pyearthdata.ocean.SPATIAL_RESOLUTION">
+<span class="sig-prename descclassname"><span class="pre">pyearthdata.ocean.</span></span><span class="sig-name descname"><span class="pre">SPATIAL_RESOLUTION</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'4km'</span></span><a class="headerlink" href="#pyearthdata.ocean.SPATIAL_RESOLUTION" title="Link to this definition">¶</a></dt>
+<dd><p>Nominal spatial resolution of the 4 km SMI L3m product.</p>
+</dd></dl>
+
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="index.html">PyEarthData</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="datasets.html">Datasets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="airs.html">AIRS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="power.html">POWER Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="openmeteo.html">Open-Meteo Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="gibs.html">GIBS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="earthdata.html">Earthdata Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="era5.html">ERA5 Module</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Ocean Colour Module</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.list_products"><code class="docutils literal notranslate"><span class="pre">list_products()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.product_info"><code class="docutils literal notranslate"><span class="pre">product_info()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.search_product"><code class="docutils literal notranslate"><span class="pre">search_product()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.product_urls"><code class="docutils literal notranslate"><span class="pre">product_urls()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.search_product_urls"><code class="docutils literal notranslate"><span class="pre">search_product_urls()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.search_chlorophyll"><code class="docutils literal notranslate"><span class="pre">search_chlorophyll()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.chlorophyll_urls"><code class="docutils literal notranslate"><span class="pre">chlorophyll_urls()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.search_chlorophyll_urls"><code class="docutils literal notranslate"><span class="pre">search_chlorophyll_urls()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.plan_download"><code class="docutils literal notranslate"><span class="pre">plan_download()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.summarize_download"><code class="docutils literal notranslate"><span class="pre">summarize_download()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.open_ocean"><code class="docutils literal notranslate"><span class="pre">open_ocean()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.open_chlorophyll"><code class="docutils literal notranslate"><span class="pre">open_chlorophyll()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.subset_bbox"><code class="docutils literal notranslate"><span class="pre">subset_bbox()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.bbox_crosses_antimeridian"><code class="docutils literal notranslate"><span class="pre">bbox_crosses_antimeridian()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.region_timeseries"><code class="docutils literal notranslate"><span class="pre">region_timeseries()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.climatology_anomaly"><code class="docutils literal notranslate"><span class="pre">climatology_anomaly()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.difference_series"><code class="docutils literal notranslate"><span class="pre">difference_series()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.bloom_metrics"><code class="docutils literal notranslate"><span class="pre">bloom_metrics()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.bloom_extent"><code class="docutils literal notranslate"><span class="pre">bloom_extent()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.plot_anomaly_series"><code class="docutils literal notranslate"><span class="pre">plot_anomaly_series()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.plot_chlorophyll_map"><code class="docutils literal notranslate"><span class="pre">plot_chlorophyll_map()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.plot_map"><code class="docutils literal notranslate"><span class="pre">plot_map()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.Product"><code class="docutils literal notranslate"><span class="pre">Product</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.PRODUCTS"><code class="docutils literal notranslate"><span class="pre">PRODUCTS</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.COLLECTION_SHORT_NAME"><code class="docutils literal notranslate"><span class="pre">COLLECTION_SHORT_NAME</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.COLLECTION_VERSION"><code class="docutils literal notranslate"><span class="pre">COLLECTION_VERSION</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.COLLECTION_VERSION_LABEL"><code class="docutils literal notranslate"><span class="pre">COLLECTION_VERSION_LABEL</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.VARIABLE"><code class="docutils literal notranslate"><span class="pre">VARIABLE</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.UNITS"><code class="docutils literal notranslate"><span class="pre">UNITS</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#pyearthdata.ocean.SPATIAL_RESOLUTION"><code class="docutils literal notranslate"><span class="pre">SPATIAL_RESOLUTION</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="utils.html">Utilities</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation overview</a><ul>
+      <li>Previous: <a href="era5.html" title="previous chapter">ERA5 Module</a></li>
+      <li>Next: <a href="utils.html" title="next chapter">Utilities</a></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2022, Ayush Anand.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="_sources/ocean.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>

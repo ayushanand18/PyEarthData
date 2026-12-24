@@ -18,7 +18,8 @@ Install from PyPI
 
 Optional extras: ``PyEarthData[dataframe]`` (pandas),
 ``PyEarthData[xarray]``, ``PyEarthData[cds]`` (Copernicus CDS),
-``PyEarthData[image]`` (Pillow tile stitching).
+``PyEarthData[image]`` (Pillow tile stitching),
+``PyEarthData[plot]`` (matplotlib figures).
 
 Install latest development version from GitHub
 
@@ -38,6 +39,7 @@ Install latest development version from GitHub
    gibs
    earthdata
    era5
+   ocean
    utils
 
 Modules
@@ -95,6 +97,15 @@ ERA5 module: Copernicus ERA5 via the Climate Data Store (CDS)
 .. code-block:: python
 
    from pyearthdata import era5
+
+:doc:`ocean <ocean>`
+######################
+
+Ocean module: MODIS-Aqua ocean products (OBPG L3m) analysis
+
+.. code-block:: python
+
+   from pyearthdata import ocean
 
 :doc:`utils <utils>`
 ######################

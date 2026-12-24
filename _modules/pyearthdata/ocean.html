@@ -1,0 +1,1514 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>pyearthdata.ocean &#8212; PyEarthData 1.2.1.dev4+g49ccec69b documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=27fed22d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <script src="../../_static/documentation_options.js?v=c3c1d5b4"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+   
+  <link rel="stylesheet" href="../../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <h1>Source code for pyearthdata.ocean</h1><div class="highlight"><pre>
+<span></span><span class="sd">"""</span>
+<span class="sd">Ocean colour module: MODIS-Aqua ocean products (OBPG L3 mapped)</span>
+
+<span class="sd">Quantitative access to the MODIS-Aqua Level-3 mapped ocean</span>
+<span class="sd">products — chlorophyll-a, diffuse attenuation, particulate carbon,</span>
+<span class="sd">PAR, fluorescence, remote-sensing reflectance, inherent optical</span>
+<span class="sd">properties and sea-surface temperature (see :data:`PRODUCTS`) — for</span>
+<span class="sd">any region and period. Chlorophyll-a (:data:`VARIABLE`) is the</span>
+<span class="sd">default measure, not the only one: pass ``product=`` (or an explicit</span>
+<span class="sd">``variable=``) to work with any other measure. Discovery goes</span>
+<span class="sd">through :mod:`pyearthdata.earthdata` (NASA CMR); NetCDF reading and</span>
+<span class="sd">statistics use the ``xarray`` / ``dataframe`` extras. GIBS tiles</span>
+<span class="sd">(:mod:`pyearthdata.gibs`) stay qualitative only — every number here</span>
+<span class="sd">comes from the NetCDF values themselves.</span>
+
+<span class="sd">CMR verification (live, no token needed): the Ocean Biology</span>
+<span class="sd">Processing Group (OBPG) Level-3 mapped chlorophyll collections are</span>
+<span class="sd">catalogued under ``short_name="MODISA_L3m_CHL"``. Verified live</span>
+<span class="sd">against the CMR (``search_collections(short_name=...)`` returns</span>
+<span class="sd">"Aqua MODIS Level-3 Global Mapped Chlorophyll (CHL) Data, version</span>
+<span class="sd">2022.0", ``version_id="2022.0"``; granule titles end ``_2022.0``):</span>
+<span class="sd">searching with that short name (optionally with a ``temporal``</span>
+<span class="sd">range and ``bounding_box``) returns the R2022.0 reprocessing, with</span>
+<span class="sd">granule titles embedding the compositing period, e.g.</span>
+<span class="sd">``AQUA_MODIS.20200801.L3m.DAY.CHL.chlor_a.4km.nc`` (daily),</span>
+<span class="sd">``...L3m.8D...`` (8-day) and ``...L3m.MO...`` (monthly) at both</span>
+<span class="sd">4 km and 9 km, plus mission aggregates (``.CU.``/``.MC.``) whose</span>
+<span class="sd">spans overlap any dated query. :func:`search_chlorophyll` pins that</span>
+<span class="sd">short name so callers cannot silently pull a different sensor or</span>
+<span class="sd">reprocessing, and :func:`chlorophyll_urls` keeps dated 4 km</span>
+<span class="sd">``.nc`` links only. If the live CMR naming ever changes, update</span>
+<span class="sd">``COLLECTION_SHORT_NAME`` here — the rest of the pipeline is pinned</span>
+<span class="sd">to the constants below. Live GIBS check:</span>
+<span class="sd">``MODIS_Aqua_L2_Chlorophyll_A`` is among the identifiers returned</span>
+<span class="sd">by ``gibs.list_layers(search="Chlorophyll")``; callers should</span>
+<span class="sd">re-discover layer names at run time rather than trusting this note.</span>
+
+<span class="sd">Any ``(lon_min, lat_min, lon_max, lat_max)`` box is accepted,</span>
+<span class="sd">including boxes crossing the antimeridian (see :func:`subset_bbox`),</span>
+<span class="sd">and any date range, compositing period, event year and baseline</span>
+<span class="sd">period can be analysed — nothing here is tied to one study area.</span>
+<span class="sd">"""</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">namedtuple</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">.</span><span class="w"> </span><span class="kn">import</span> <span class="n">earthdata</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">validate_bbox</span><span class="p">,</span> <span class="n">validate_date_range</span>
+
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+
+<span class="c1">#: CMR ``short_name`` for the default (chlorophyll-a) collection.</span>
+<span class="c1">#: Live-verified pattern: ``search_collections(short_name=...)`` and</span>
+<span class="c1">#: ``search_granules(short_name=...)`` need no token.</span>
+<span class="n">COLLECTION_SHORT_NAME</span> <span class="o">=</span> <span class="s2">"MODISA_L3m_CHL"</span>
+
+<span class="c1">#: OBPG reprocessing version pinned by this module (R2022.0).</span>
+<span class="n">COLLECTION_VERSION</span> <span class="o">=</span> <span class="s2">"2022.0"</span>
+
+<span class="c1">#: Human-readable reprocessing label (OBPG ``R2022.0``).</span>
+<span class="n">COLLECTION_VERSION_LABEL</span> <span class="o">=</span> <span class="s2">"R2022.0"</span>
+
+<span class="c1">#: NetCDF variable carrying chlorophyll-a concentration.</span>
+<span class="n">VARIABLE</span> <span class="o">=</span> <span class="s2">"chlor_a"</span>
+
+<span class="c1">#: Physical units of :data:`VARIABLE` in the L3m files.</span>
+<span class="n">UNITS</span> <span class="o">=</span> <span class="s2">"mg/m3"</span>
+
+<span class="c1">#: Nominal spatial resolution of the 4 km SMI L3m product.</span>
+<span class="n">SPATIAL_RESOLUTION</span> <span class="o">=</span> <span class="s2">"4km"</span>
+
+<span class="c1">#: One OBPG Level-3 mapped measure: registry value of :data:`PRODUCTS`.</span>
+<span class="c1">#: ``key`` is the short handle passed as ``product=``; ``short_name``</span>
+<span class="c1">#: is the CMR collection; ``variable`` is the default NetCDF variable</span>
+<span class="c1">#: (multi-variable collections such as RRS/IOP hold one granule per</span>
+<span class="c1">#: variable — pass ``variable=`` to pick another); ``units`` is the</span>
+<span class="c1">#: physical unit as stored in the files; ``version`` is the OBPG</span>
+<span class="c1">#: reprocessing of that collection.</span>
+<span class="n">Product</span> <span class="o">=</span> <span class="n">namedtuple</span><span class="p">(</span>
+    <span class="s2">"Product"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"key"</span><span class="p">,</span> <span class="s2">"short_name"</span><span class="p">,</span> <span class="s2">"variable"</span><span class="p">,</span> <span class="s2">"units"</span><span class="p">,</span>
+                <span class="s2">"description"</span><span class="p">,</span> <span class="s2">"version"</span><span class="p">])</span>
+
+<span class="n">_PRODUCTS_LIST</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"chl"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_CHL"</span><span class="p">,</span> <span class="s2">"chlor_a"</span><span class="p">,</span> <span class="s2">"mg/m3"</span><span class="p">,</span>
+            <span class="s2">"Chlorophyll-a concentration"</span><span class="p">,</span> <span class="s2">"2022.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"kd"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_KD"</span><span class="p">,</span> <span class="s2">"Kd_490"</span><span class="p">,</span> <span class="s2">"m^-1"</span><span class="p">,</span>
+            <span class="s2">"Diffuse attenuation coefficient at 490 nm"</span><span class="p">,</span> <span class="s2">"2022.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"poc"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_POC"</span><span class="p">,</span> <span class="s2">"poc"</span><span class="p">,</span> <span class="s2">"mg/m3"</span><span class="p">,</span>
+            <span class="s2">"Particulate organic carbon"</span><span class="p">,</span> <span class="s2">"2022.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"pic"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_PIC"</span><span class="p">,</span> <span class="s2">"pic"</span><span class="p">,</span> <span class="s2">"mol/m3"</span><span class="p">,</span>
+            <span class="s2">"Particulate inorganic carbon"</span><span class="p">,</span> <span class="s2">"2022.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"par"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_PAR"</span><span class="p">,</span> <span class="s2">"par"</span><span class="p">,</span> <span class="s2">"Einstein/m2/day"</span><span class="p">,</span>
+            <span class="s2">"Photosynthetically available radiation"</span><span class="p">,</span> <span class="s2">"2022.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"flh"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_FLH"</span><span class="p">,</span> <span class="s2">"nflh"</span><span class="p">,</span> <span class="s2">"mW/cm2/um/sr"</span><span class="p">,</span>
+            <span class="s2">"Normalised fluorescence line height"</span><span class="p">,</span> <span class="s2">"2022.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"rrs"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_RRS"</span><span class="p">,</span> <span class="s2">"Rrs_443"</span><span class="p">,</span> <span class="s2">"sr^-1"</span><span class="p">,</span>
+            <span class="s2">"Remote-sensing reflectance (per band Rrs_*)"</span><span class="p">,</span> <span class="s2">"2022.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"iop"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_IOP"</span><span class="p">,</span> <span class="s2">"a_443"</span><span class="p">,</span> <span class="s2">"m^-1"</span><span class="p">,</span>
+            <span class="s2">"Inherent optical properties (a_*/adg_*/aph_*/bbp_*)"</span><span class="p">,</span>
+            <span class="s2">"2022.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"sst"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_SST"</span><span class="p">,</span> <span class="s2">"sst"</span><span class="p">,</span> <span class="s2">"degC"</span><span class="p">,</span>
+            <span class="s2">"11 um daytime sea-surface temperature"</span><span class="p">,</span> <span class="s2">"R2019.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"nsst"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_NSST"</span><span class="p">,</span> <span class="s2">"sst"</span><span class="p">,</span> <span class="s2">"degC"</span><span class="p">,</span>
+            <span class="s2">"11 um nighttime sea-surface temperature"</span><span class="p">,</span> <span class="s2">"R2019.0"</span><span class="p">),</span>
+    <span class="n">Product</span><span class="p">(</span><span class="s2">"sst4"</span><span class="p">,</span> <span class="s2">"MODISA_L3m_SST4"</span><span class="p">,</span> <span class="s2">"sst4"</span><span class="p">,</span> <span class="s2">"degC"</span><span class="p">,</span>
+            <span class="s2">"4 um sea-surface temperature"</span><span class="p">,</span> <span class="s2">"R2019.0"</span><span class="p">),</span>
+<span class="p">]</span>
+
+<span class="c1">#: All MODIS-Aqua OBPG Level-3 mapped measures this module can use,</span>
+<span class="c1">#: keyed by short handle. Live-verified against the CMR: every</span>
+<span class="c1">#: ``short_name`` here returns a collection at the listed version.</span>
+<span class="c1">#: Near-real-time (``*_NRT``) twins are deliberately excluded — use</span>
+<span class="c1">#: the science-quality reprocessings above for analysis.</span>
+<span class="n">PRODUCTS</span> <span class="o">=</span> <span class="p">{</span><span class="n">p</span><span class="o">.</span><span class="n">key</span><span class="p">:</span> <span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">_PRODUCTS_LIST</span><span class="p">}</span>
+
+
+<div class="viewcode-block" id="list_products">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.list_products">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">list_products</span><span class="p">():</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    List every ocean measure this module supports.</span>
+
+<span class="sd">    :return: [dict] ``{key: Product}`` copy of :data:`PRODUCTS`;</span>
+<span class="sd">        each :class:`Product` carries the CMR ``short_name``,</span>
+<span class="sd">        default NetCDF ``variable``, ``units``, ``description``</span>
+<span class="sd">        and reprocessing ``version``.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        for key, prod in ocean.list_products().items():</span>
+<span class="sd">            print(key, prod.short_name, prod.variable)</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="n">PRODUCTS</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="product_info">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.product_info">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">product_info</span><span class="p">(</span><span class="n">product</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Resolve a measure handle to its :class:`Product` record.</span>
+
+<span class="sd">    :param product: [string or Product] A :data:`PRODUCTS` key</span>
+<span class="sd">        (``"chl"``, ``"kd"``, ``"sst"``, ...), a CMR ``short_name``</span>
+<span class="sd">        (``"MODISA_L3m_KD"``), a default variable name</span>
+<span class="sd">        (``"Kd_490"``), or a :class:`Product` (returned unchanged).</span>
+<span class="sd">    :return: [Product] The registry record.</span>
+<span class="sd">    :raises ValueError: For an unknown handle, listing valid keys.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        info = ocean.product_info("kd")</span>
+<span class="sd">        print(info.short_name, info.variable, info.units)</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">product</span><span class="p">,</span> <span class="n">Product</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">product</span>
+    <span class="n">text</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">product</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">text</span> <span class="ow">in</span> <span class="n">PRODUCTS</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">PRODUCTS</span><span class="p">[</span><span class="n">text</span><span class="p">]</span>
+    <span class="n">lowered</span> <span class="o">=</span> <span class="n">text</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+    <span class="k">for</span> <span class="n">prod</span> <span class="ow">in</span> <span class="n">PRODUCTS</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
+        <span class="k">if</span> <span class="n">text</span> <span class="o">==</span> <span class="n">prod</span><span class="o">.</span><span class="n">short_name</span> <span class="ow">or</span> <span class="n">lowered</span> <span class="o">==</span> <span class="n">prod</span><span class="o">.</span><span class="n">variable</span><span class="o">.</span><span class="n">lower</span><span class="p">():</span>
+            <span class="k">return</span> <span class="n">prod</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+        <span class="sa">f</span><span class="s2">"Unknown ocean product </span><span class="si">{</span><span class="n">product</span><span class="si">!r}</span><span class="s2">. Choose one of: "</span>
+        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">PRODUCTS</span><span class="p">))</span><span class="si">}</span><span class="s2"> (or a MODISA_L3m_* "</span>
+        <span class="s2">"short_name / variable name)."</span><span class="p">)</span></div>
+
+
+<span class="c1">#: Compositing tokens recognised in OBPG granule titles/URLs.</span>
+<span class="c1">#: Dotted on purpose: a bare "MO" substring-matches "MODIS" itself.</span>
+<span class="n">_TEMPORAL_TOKENS</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"daily"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"L3M.DAY."</span><span class="p">,),</span>
+    <span class="s2">"day"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"L3M.DAY."</span><span class="p">,),</span>
+    <span class="s2">"8day"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"L3M.8D."</span><span class="p">,),</span>
+    <span class="s2">"8-day"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"L3M.8D."</span><span class="p">,),</span>
+    <span class="s2">"8d"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"L3M.8D."</span><span class="p">,),</span>
+    <span class="s2">"monthly"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"L3M.MO."</span><span class="p">,),</span>
+    <span class="s2">"mo"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"L3M.MO."</span><span class="p">,),</span>
+<span class="p">}</span>
+
+<span class="c1">#: Mission-aggregate compositing codes (cumulative / multi-year</span>
+<span class="c1">#: climatology). A dated temporal search overlaps these granules</span>
+<span class="c1">#: because their span covers the query window; downloading one would</span>
+<span class="c1">#: pull a mission-long file instead of the dated composite, so</span>
+<span class="c1">#: :func:`chlorophyll_urls` always excludes them.</span>
+<span class="n">_AGGREGATE_TOKENS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">".CU."</span><span class="p">,</span> <span class="s2">".MC."</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_require_xarray</span><span class="p">():</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">xarray</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">xr</span>  <span class="c1"># noqa: F401</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+            <span class="s2">"ocean NetCDF helpers need xarray. Install it with "</span>
+            <span class="s2">"pip install PyEarthData[xarray]"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+<span class="w">    </span><span class="kn">import</span> <span class="n">xarray</span> <span class="k">as</span> <span class="n">xr</span>
+    <span class="k">return</span> <span class="n">xr</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_require_pandas</span><span class="p">():</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>  <span class="c1"># noqa: F401</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+            <span class="s2">"ocean time-series helpers need pandas. Install it with "</span>
+            <span class="s2">"pip install PyEarthData[dataframe]"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+<span class="w">    </span><span class="kn">import</span> <span class="n">pandas</span> <span class="k">as</span> <span class="n">pd</span>
+    <span class="k">return</span> <span class="n">pd</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_require_matplotlib</span><span class="p">():</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib</span>  <span class="c1"># noqa: F401</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+            <span class="s2">"ocean plotting helpers need matplotlib. Install it with "</span>
+            <span class="s2">"pip install PyEarthData[plot]"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+<span class="w">    </span><span class="kn">import</span> <span class="n">matplotlib</span>
+    <span class="k">return</span> <span class="n">matplotlib</span>
+
+
+<span class="c1"># -- Discovery ----------------------------------------------------------</span>
+
+<div class="viewcode-block" id="search_product">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.search_product">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">search_product</span><span class="p">(</span><span class="n">product</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+                   <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Search granules of one ocean measure across all CMR pages.</span>
+
+<span class="sd">    Pins the collection for ``product`` (see :data:`PRODUCTS`) and</span>
+<span class="sd">    delegates pagination to</span>
+<span class="sd">    :func:`pyearthdata.earthdata.search_granules_all`, so a</span>
+<span class="sd">    multi-year pull (hundreds of granules) is collected in one call</span>
+<span class="sd">    instead of a single 20-result page. Searching needs no token.</span>
+
+<span class="sd">    :param product: Measure handle, as in :func:`product_info`</span>
+<span class="sd">        (``"chl"``, ``"kd"``, ``"sst"``, ...).</span>
+<span class="sd">    :param start: Start date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param end: End date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param bbox: [tuple or None] ``(lon_min, lat_min, lon_max,</span>
+<span class="sd">        lat_max)`` spatial filter. Antimeridian-crossing boxes</span>
+<span class="sd">        (``lon_min &gt; lon_max``) cannot be expressed as a CMR</span>
+<span class="sd">        ``bounding_box``; pass ``None`` here and subset locally with</span>
+<span class="sd">        :func:`subset_bbox` instead.</span>
+<span class="sd">    :param page_size: [integer] Granules per CMR page.</span>
+<span class="sd">    :param max_pages: [integer or None] Safety cap on pages.</span>
+<span class="sd">    :return: [dict] Merged CMR JSON (``hits`` + ``feed.entry``).</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        res = ocean.search_product("kd", "2020-08-01", "2020-08-31")</span>
+<span class="sd">        urls = ocean.product_urls(res, product="kd")</span>
+<span class="sd">    """</span>
+    <span class="n">info</span> <span class="o">=</span> <span class="n">product_info</span><span class="p">(</span><span class="n">product</span><span class="p">)</span>
+    <span class="n">validate_date_range</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">bbox</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">validate_bbox</span><span class="p">(</span><span class="n">bbox</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">. For an antimeridian-crossing box pass "</span>
+                <span class="s2">"bbox=None to search_product() and subset the "</span>
+                <span class="s2">"downloaded files with ocean.subset_bbox(), which "</span>
+                <span class="s2">"is wrap-aware."</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">return</span> <span class="n">earthdata</span><span class="o">.</span><span class="n">search_granules_all</span><span class="p">(</span>
+        <span class="n">short_name</span><span class="o">=</span><span class="n">info</span><span class="o">.</span><span class="n">short_name</span><span class="p">,</span>
+        <span class="n">start</span><span class="o">=</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="o">=</span><span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="n">bbox</span><span class="p">,</span>
+        <span class="n">page_size</span><span class="o">=</span><span class="n">page_size</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="n">max_pages</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="search_chlorophyll">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.search_chlorophyll">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">search_chlorophyll</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">page_size</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span>
+                       <span class="n">max_pages</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Search MODIS-Aqua L3m chlorophyll granules across all CMR pages.</span>
+
+<span class="sd">    Chlorophyll-a convenience wrapper over :func:`search_product`</span>
+<span class="sd">    pinned to :data:`COLLECTION_SHORT_NAME` (``MODISA_L3m_CHL``).</span>
+
+<span class="sd">    :param start: Start date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param end: End date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param bbox: [tuple or None] Spatial filter, as in</span>
+<span class="sd">        :func:`search_product`.</span>
+<span class="sd">    :param page_size: [integer] Granules per CMR page.</span>
+<span class="sd">    :param max_pages: [integer or None] Safety cap on pages.</span>
+<span class="sd">    :return: [dict] Merged CMR JSON (``hits`` + ``feed.entry``).</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        res = ocean.search_chlorophyll("2020-08-01", "2020-08-31")</span>
+<span class="sd">        urls = ocean.chlorophyll_urls(res)</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">search_product</span><span class="p">(</span><span class="s2">"chl"</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="n">bbox</span><span class="p">,</span>
+                          <span class="n">page_size</span><span class="o">=</span><span class="n">page_size</span><span class="p">,</span> <span class="n">max_pages</span><span class="o">=</span><span class="n">max_pages</span><span class="p">,</span>
+                          <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="product_urls">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.product_urls">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">product_urls</span><span class="p">(</span><span class="n">search_result</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="s2">"chl"</span><span class="p">,</span>
+                 <span class="n">temporal_resolution</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">resolution</span><span class="o">=</span><span class="s2">"4km"</span><span class="p">,</span>
+                 <span class="n">variable</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Extract ``.nc`` data URLs for one measure from a granule search.</span>
+
+<span class="sd">    :func:`pyearthdata.earthdata.granule_urls` returns every data</span>
+<span class="sd">    link (including browse/metadata); this helper keeps NetCDF</span>
+<span class="sd">    granules for one variable only and can restrict to one</span>
+<span class="sd">    compositing period so a daily pull never silently mixes 8-day</span>
+<span class="sd">    files. Mission aggregates (``.CU.`` cumulative, ``.MC.``</span>
+<span class="sd">    multi-year climatology) are always excluded — a dated search</span>
+<span class="sd">    overlaps them, but they are mission-long files, not dated</span>
+<span class="sd">    composites. Live CMR returns both 4 km and 9 km mappings per</span>
+<span class="sd">    period, so ``resolution`` defaults to 4 km. Multi-variable</span>
+<span class="sd">    collections (RRS, IOP, FLH) hold one granule per variable; the</span>
+<span class="sd">    ``variable`` filter (default: the product's default variable)</span>
+<span class="sd">    keeps only that measure's files.</span>
+
+<span class="sd">    :param search_result: [dict] Result of :func:`search_product`</span>
+<span class="sd">        or :func:`pyearthdata.earthdata.search_granules_all`.</span>
+<span class="sd">    :param product: Measure handle, as in :func:`product_info`.</span>
+<span class="sd">    :param temporal_resolution: [string or None] ``"daily"``,</span>
+<span class="sd">        ``"8day"`` or ``"monthly"`` (aliases accepted, e.g.</span>
+<span class="sd">        ``"8-day"``). ``None`` keeps every dated ``.nc`` granule.</span>
+<span class="sd">    :param resolution: [string or None] Spatial mapping to keep,</span>
+<span class="sd">        ``"4km"`` (default) or ``"9km"``; ``None`` keeps both.</span>
+<span class="sd">    :param variable: [string or None] NetCDF variable whose</span>
+<span class="sd">        granules to keep (matched as ``.&lt;variable&gt;.`` in the file</span>
+<span class="sd">        name). ``None`` uses the product's default variable; pass</span>
+<span class="sd">        ``""`` to keep every variable in the collection.</span>
+<span class="sd">    :return: [list] De-duplicated ``.nc`` URLs in search order.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        urls = ocean.product_urls(res, product="kd",</span>
+<span class="sd">                                  temporal_resolution="8day")</span>
+<span class="sd">    """</span>
+    <span class="n">info</span> <span class="o">=</span> <span class="n">product_info</span><span class="p">(</span><span class="n">product</span><span class="p">)</span>
+    <span class="n">var</span> <span class="o">=</span> <span class="n">info</span><span class="o">.</span><span class="n">variable</span> <span class="k">if</span> <span class="n">variable</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">variable</span>
+    <span class="n">urls</span> <span class="o">=</span> <span class="n">earthdata</span><span class="o">.</span><span class="n">granule_urls</span><span class="p">(</span><span class="n">search_result</span><span class="p">)</span>
+    <span class="n">nc_urls</span> <span class="o">=</span> <span class="p">[</span><span class="n">u</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">urls</span> <span class="k">if</span> <span class="n">u</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"?"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">".nc"</span><span class="p">)]</span>
+    <span class="n">nc_urls</span> <span class="o">=</span> <span class="p">[</span><span class="n">u</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">nc_urls</span>
+               <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">tok</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="k">for</span> <span class="n">tok</span> <span class="ow">in</span> <span class="n">_AGGREGATE_TOKENS</span><span class="p">)]</span>
+    <span class="k">if</span> <span class="n">resolution</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">token</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">".</span><span class="si">{</span><span class="nb">str</span><span class="p">(</span><span class="n">resolution</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span><span class="si">}</span><span class="s2">."</span>
+        <span class="n">nc_urls</span> <span class="o">=</span> <span class="p">[</span><span class="n">u</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">nc_urls</span> <span class="k">if</span> <span class="n">token</span> <span class="ow">in</span> <span class="n">u</span><span class="o">.</span><span class="n">upper</span><span class="p">()]</span>
+    <span class="k">if</span> <span class="n">var</span><span class="p">:</span>
+        <span class="n">vtoken</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">".</span><span class="si">{</span><span class="n">var</span><span class="si">}</span><span class="s2">."</span>
+        <span class="n">nc_urls</span> <span class="o">=</span> <span class="p">[</span><span class="n">u</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">nc_urls</span> <span class="k">if</span> <span class="n">vtoken</span> <span class="ow">in</span> <span class="n">u</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">temporal_resolution</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">nc_urls</span>
+    <span class="n">key</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">temporal_resolution</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+    <span class="n">tokens</span> <span class="o">=</span> <span class="n">_TEMPORAL_TOKENS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">tokens</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"temporal_resolution must be 'daily', '8day' or "</span>
+            <span class="sa">f</span><span class="s2">"'monthly', got </span><span class="si">{</span><span class="n">temporal_resolution</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">upper_tokens</span> <span class="o">=</span> <span class="p">[</span><span class="n">t</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tokens</span><span class="p">]</span>
+    <span class="n">kept</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">url</span> <span class="ow">in</span> <span class="n">nc_urls</span><span class="p">:</span>
+        <span class="n">hay</span> <span class="o">=</span> <span class="n">url</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span>
+        <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">tok</span> <span class="ow">in</span> <span class="n">hay</span> <span class="k">for</span> <span class="n">tok</span> <span class="ow">in</span> <span class="n">upper_tokens</span><span class="p">):</span>
+            <span class="n">kept</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">kept</span></div>
+
+
+
+<div class="viewcode-block" id="chlorophyll_urls">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.chlorophyll_urls">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">chlorophyll_urls</span><span class="p">(</span><span class="n">search_result</span><span class="p">,</span> <span class="n">temporal_resolution</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                     <span class="n">resolution</span><span class="o">=</span><span class="s2">"4km"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Extract ``.nc`` data URLs from a chlorophyll granule search.</span>
+
+<span class="sd">    Chlorophyll-a convenience wrapper over :func:`product_urls`.</span>
+
+<span class="sd">    :param search_result: [dict] Result of :func:`search_chlorophyll`.</span>
+<span class="sd">    :param temporal_resolution: As in :func:`product_urls`.</span>
+<span class="sd">    :param resolution: As in :func:`product_urls`.</span>
+<span class="sd">    :return: [list] De-duplicated ``.nc`` URLs in search order.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        urls = ocean.chlorophyll_urls(res, temporal_resolution="8day")</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">product_urls</span><span class="p">(</span><span class="n">search_result</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="s2">"chl"</span><span class="p">,</span>
+                        <span class="n">temporal_resolution</span><span class="o">=</span><span class="n">temporal_resolution</span><span class="p">,</span>
+                        <span class="n">resolution</span><span class="o">=</span><span class="n">resolution</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="search_product_urls">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.search_product_urls">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">search_product_urls</span><span class="p">(</span><span class="n">product</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                        <span class="n">temporal_resolution</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">resolution</span><span class="o">=</span><span class="s2">"4km"</span><span class="p">,</span>
+                        <span class="n">variable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Search granules of one measure and return their ``.nc`` URLs.</span>
+
+<span class="sd">    Convenience composition of :func:`search_product` and</span>
+<span class="sd">    :func:`product_urls` — the one-liner to call before</span>
+<span class="sd">    :func:`plan_download` / downloading.</span>
+
+<span class="sd">    :param product: Measure handle, as in :func:`product_info`.</span>
+<span class="sd">    :param start: Start date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param end: End date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param bbox: [tuple or None] Spatial filter, as in</span>
+<span class="sd">        :func:`search_product`.</span>
+<span class="sd">    :param temporal_resolution: As in :func:`product_urls`.</span>
+<span class="sd">    :param resolution: As in :func:`product_urls`.</span>
+<span class="sd">    :param variable: As in :func:`product_urls`.</span>
+<span class="sd">    :return: [list] De-duplicated ``.nc`` download URLs.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        urls = ocean.search_product_urls(</span>
+<span class="sd">            "kd", "2020-08-01", "2020-10-31",</span>
+<span class="sd">            temporal_resolution="daily")</span>
+<span class="sd">    """</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">search_product</span><span class="p">(</span><span class="n">product</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="n">bbox</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">product_urls</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="n">product</span><span class="p">,</span>
+                        <span class="n">temporal_resolution</span><span class="o">=</span><span class="n">temporal_resolution</span><span class="p">,</span>
+                        <span class="n">resolution</span><span class="o">=</span><span class="n">resolution</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">variable</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="search_chlorophyll_urls">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.search_chlorophyll_urls">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">search_chlorophyll_urls</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                            <span class="n">temporal_resolution</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">resolution</span><span class="o">=</span><span class="s2">"4km"</span><span class="p">,</span>
+                            <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Search chlorophyll granules and return their ``.nc`` URLs.</span>
+
+<span class="sd">    Chlorophyll-a convenience wrapper over :func:`search_product_urls`.</span>
+
+<span class="sd">    :param start: Start date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param end: End date (YYYY-MM-DD or ``datetime.date``).</span>
+<span class="sd">    :param bbox: [tuple or None] Spatial filter, as in</span>
+<span class="sd">        :func:`search_chlorophyll`.</span>
+<span class="sd">    :param temporal_resolution: As in :func:`product_urls`.</span>
+<span class="sd">    :param resolution: As in :func:`product_urls`.</span>
+<span class="sd">    :return: [list] De-duplicated ``.nc`` download URLs.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        urls = ocean.search_chlorophyll_urls(</span>
+<span class="sd">            "2020-08-01", "2020-10-31", temporal_resolution="daily")</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">search_product_urls</span><span class="p">(</span>
+        <span class="s2">"chl"</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="n">bbox</span><span class="p">,</span>
+        <span class="n">temporal_resolution</span><span class="o">=</span><span class="n">temporal_resolution</span><span class="p">,</span>
+        <span class="n">resolution</span><span class="o">=</span><span class="n">resolution</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="plan_download">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.plan_download">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">plan_download</span><span class="p">(</span><span class="n">urls</span><span class="p">,</span> <span class="n">dest_dir</span><span class="o">=</span><span class="s2">"."</span><span class="p">,</span> <span class="n">avg_mb_per_file</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Summarise a pending granule download before any bytes move.</span>
+
+<span class="sd">    Logs (and returns) the file count and, when a per-file size</span>
+<span class="sd">    estimate is supplied or derivable from files already on disk,</span>
+<span class="sd">    the approximate total volume. Call this before</span>
+<span class="sd">    :func:`pyearthdata.earthdata.download_urls` so a</span>
+<span class="sd">    100s-of-files pull is never a surprise. Prefer 8-day or monthly</span>
+<span class="sd">    granules for multi-year work: at 4 km a global daily L3m file</span>
+<span class="sd">    is tens of MB, so many years of dailies is intractable while</span>
+<span class="sd">    8-day composites are ~1/8 the count.</span>
+
+<span class="sd">    :param urls: [list] Download URLs, e.g. from</span>
+<span class="sd">        :func:`chlorophyll_urls`.</span>
+<span class="sd">    :param dest_dir: [string or path-like] Intended download dir;</span>
+<span class="sd">        files already present are measured for a size estimate.</span>
+<span class="sd">    :param avg_mb_per_file: [float or None] Assumed mean file size</span>
+<span class="sd">        in MB when no local sample exists. OBPG 4 km L3m ``.nc``</span>
+<span class="sd">        files are typically ~5-30 MB depending on period/compression.</span>
+<span class="sd">    :return: [dict] ``count``, ``existing``, ``pending``,</span>
+<span class="sd">        ``est_total_mb`` (``None`` if unknowable), ``dest_dir``.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        plan = ocean.plan_download(urls, "data/")</span>
+<span class="sd">        print(plan["count"], "granules to fetch")</span>
+<span class="sd">    """</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">urlparse</span>
+    <span class="n">urls</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">urls</span><span class="p">)</span>
+    <span class="n">dest</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">dest_dir</span><span class="p">)</span>
+    <span class="n">existing_sizes</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">pending</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">url</span> <span class="ow">in</span> <span class="n">urls</span><span class="p">:</span>
+        <span class="n">name</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">urlparse</span><span class="p">(</span><span class="n">url</span><span class="p">)</span><span class="o">.</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">name</span>
+        <span class="n">target</span> <span class="o">=</span> <span class="n">dest</span> <span class="o">/</span> <span class="n">name</span> <span class="k">if</span> <span class="n">name</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">target</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> \
+                <span class="ow">and</span> <span class="n">target</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">existing_sizes</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">target</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">pending</span> <span class="o">+=</span> <span class="mi">1</span>
+    <span class="k">if</span> <span class="n">avg_mb_per_file</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">est_total_mb</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">avg_mb_per_file</span><span class="p">)</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">urls</span><span class="p">)</span>
+    <span class="k">elif</span> <span class="n">existing_sizes</span><span class="p">:</span>
+        <span class="n">avg_bytes</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">existing_sizes</span><span class="p">)</span> <span class="o">/</span> <span class="nb">len</span><span class="p">(</span><span class="n">existing_sizes</span><span class="p">)</span>
+        <span class="n">est_total_mb</span> <span class="o">=</span> <span class="n">avg_bytes</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">urls</span><span class="p">)</span> <span class="o">/</span> <span class="mf">1e6</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">est_total_mb</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">plan</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"count"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">urls</span><span class="p">),</span>
+        <span class="s2">"existing"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">existing_sizes</span><span class="p">),</span>
+        <span class="s2">"pending"</span><span class="p">:</span> <span class="n">pending</span><span class="p">,</span>
+        <span class="s2">"est_total_mb"</span><span class="p">:</span> <span class="n">est_total_mb</span><span class="p">,</span>
+        <span class="s2">"dest_dir"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest</span><span class="p">),</span>
+    <span class="p">}</span>
+    <span class="k">if</span> <span class="n">est_total_mb</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+            <span class="s2">"Download plan: </span><span class="si">%d</span><span class="s2"> granules (</span><span class="si">%d</span><span class="s2"> new) to </span><span class="si">%s</span><span class="s2">, "</span>
+            <span class="s2">"est. </span><span class="si">%.1f</span><span class="s2"> MB total"</span><span class="p">,</span> <span class="n">plan</span><span class="p">[</span><span class="s2">"count"</span><span class="p">],</span> <span class="n">pending</span><span class="p">,</span> <span class="n">dest</span><span class="p">,</span>
+            <span class="n">est_total_mb</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[ocean] download plan: </span><span class="si">{</span><span class="n">plan</span><span class="p">[</span><span class="s1">'count'</span><span class="p">]</span><span class="si">}</span><span class="s2"> granules "</span>
+              <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">pending</span><span class="si">}</span><span class="s2"> new) -&gt; </span><span class="si">{</span><span class="n">dest</span><span class="si">}</span><span class="s2">, est. </span><span class="si">{</span><span class="n">est_total_mb</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> MB"</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Download plan: </span><span class="si">%d</span><span class="s2"> granules (</span><span class="si">%d</span><span class="s2"> new) to </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span>
+                    <span class="n">plan</span><span class="p">[</span><span class="s2">"count"</span><span class="p">],</span> <span class="n">pending</span><span class="p">,</span> <span class="n">dest</span><span class="p">)</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[ocean] download plan: </span><span class="si">{</span><span class="n">plan</span><span class="p">[</span><span class="s1">'count'</span><span class="p">]</span><span class="si">}</span><span class="s2"> granules "</span>
+              <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">pending</span><span class="si">}</span><span class="s2"> new) -&gt; </span><span class="si">{</span><span class="n">dest</span><span class="si">}</span><span class="s2"> (size unknown; pass "</span>
+              <span class="s2">"avg_mb_per_file= to estimate)"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">plan</span></div>
+
+
+
+<span class="c1"># Backwards-friendly short alias.</span>
+<span class="n">summarize_download</span> <span class="o">=</span> <span class="n">plan_download</span>
+
+
+<span class="c1"># -- NetCDF reading -----------------------------------------------------</span>
+
+<span class="c1"># Filename date patterns in OBPG L3m titles, newest first:</span>
+<span class="c1">#   AQUA_MODIS.20200807.L3m...  /  A2020214.L3m... (year+DOY)</span>
+<span class="n">_FILENAME_DATE_RES</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"(20\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{2}</span><span class="s2">)"</span><span class="p">),</span>          <span class="c1"># YYYYMMDD</span>
+    <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[A-Z](20\d</span><span class="si">{2}</span><span class="s2">)(\d</span><span class="si">{3}</span><span class="s2">)(?!\d)"</span><span class="p">),</span>      <span class="c1"># A + YYYYDOY</span>
+    <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"(20\d</span><span class="si">{2}</span><span class="s2">)-(\d</span><span class="si">{2}</span><span class="s2">)-(\d</span><span class="si">{2}</span><span class="s2">)"</span><span class="p">),</span>        <span class="c1"># YYYY-MM-DD</span>
+<span class="p">]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_parse_time_from_name</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Best-effort granule date from an OBPG filename, or None."""</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">_dt</span>
+    <span class="n">text</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">pattern</span> <span class="ow">in</span> <span class="n">_FILENAME_DATE_RES</span><span class="p">:</span>
+        <span class="n">m</span> <span class="o">=</span> <span class="n">pattern</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">m</span><span class="p">:</span>
+            <span class="k">continue</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">groups</span><span class="p">())</span> <span class="o">==</span> <span class="mi">3</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span> <span class="o">==</span> <span class="mi">2</span> \
+                    <span class="ow">and</span> <span class="s2">"-"</span> <span class="ow">in</span> <span class="n">text</span><span class="p">[</span><span class="n">m</span><span class="o">.</span><span class="n">start</span><span class="p">():</span><span class="n">m</span><span class="o">.</span><span class="n">end</span><span class="p">()]:</span>
+                <span class="k">return</span> <span class="n">_dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">1</span><span class="p">)),</span> <span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">2</span><span class="p">)),</span>
+                                    <span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">3</span><span class="p">)))</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">groups</span><span class="p">())</span> <span class="o">==</span> <span class="mi">3</span><span class="p">:</span>
+                <span class="c1"># Could be YYYYMMDD (3 groups from first pattern) or</span>
+                <span class="c1"># YYYYDOY handled below by group sizes.</span>
+                <span class="n">g</span> <span class="o">=</span> <span class="n">m</span><span class="o">.</span><span class="n">groups</span><span class="p">()</span>
+                <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span> <span class="o">==</span> <span class="mi">3</span><span class="p">:</span>  <span class="c1"># YYYYDOY</span>
+                    <span class="n">base</span> <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+                    <span class="k">return</span> <span class="n">base</span> <span class="o">+</span> <span class="n">_dt</span><span class="o">.</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+                <span class="k">return</span> <span class="n">_dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span> <span class="nb">int</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span> <span class="nb">int</span><span class="p">(</span><span class="n">g</span><span class="p">[</span><span class="mi">2</span><span class="p">]))</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">groups</span><span class="p">())</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>  <span class="c1"># YYYYDOY</span>
+                <span class="n">base</span> <span class="o">=</span> <span class="n">_dt</span><span class="o">.</span><span class="n">datetime</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">1</span><span class="p">)),</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+                <span class="k">return</span> <span class="n">base</span> <span class="o">+</span> <span class="n">_dt</span><span class="o">.</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">2</span><span class="p">))</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">OverflowError</span><span class="p">):</span>
+            <span class="k">continue</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_dataset_time</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Resolve a single timestamp for one L3m file's dataset."""</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+    <span class="c1"># 1) An explicit time coordinate/dimension wins.</span>
+    <span class="k">for</span> <span class="n">coord</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"time"</span><span class="p">,</span> <span class="s2">"Time"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">coord</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">atleast_1d</span><span class="p">(</span><span class="n">ds</span><span class="p">[</span><span class="n">coord</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">values</span><span class="o">.</span><span class="n">size</span><span class="p">:</span>
+                    <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+                    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">values</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+            <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                <span class="k">pass</span>
+    <span class="c1"># 2) Global attributes written by OBPG.</span>
+    <span class="k">for</span> <span class="n">attr</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"time_coverage_start"</span><span class="p">,</span> <span class="s2">"time_coverage_mid"</span><span class="p">,</span>
+                 <span class="s2">"start_date"</span><span class="p">,</span> <span class="s2">"StartDate"</span><span class="p">):</span>
+        <span class="n">raw</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">attr</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">raw</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+                <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">raw</span><span class="p">))</span>
+            <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                <span class="k">pass</span>
+    <span class="c1"># 3) Filename.</span>
+    <span class="k">if</span> <span class="n">path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">parsed</span> <span class="o">=</span> <span class="n">_parse_time_from_name</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">parsed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+            <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">parsed</span><span class="p">)</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_clean_variable</span><span class="p">(</span><span class="n">da</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Mask fill/invalid values of any measure to NaN.</span>
+
+<span class="sd">    The file's ``valid_min``/``valid_max`` attributes win when</span>
+<span class="sd">    present. Without them, only the physical floor for</span>
+<span class="sd">    concentration-like retrievals (``chlor_a`` and friends, which</span>
+<span class="sd">    never yield zero/negative values) is applied; measures that can</span>
+<span class="sd">    legitimately go negative (e.g. SST) are left alone.</span>
+<span class="sd">    """</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="n">variable</span> <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">da</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span>
+    <span class="n">fill</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"_FillValue"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">fill</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">da</span> <span class="o">!=</span> <span class="n">fill</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="k">pass</span>
+    <span class="n">vmin</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"valid_min"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="n">vmax</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"valid_max"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">vmin</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">vmax</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"chlor_a"</span><span class="p">,</span> <span class="s2">"poc"</span><span class="p">,</span> <span class="s2">"pic"</span><span class="p">,</span> <span class="s2">"Kd_490"</span><span class="p">,</span> <span class="s2">"par"</span><span class="p">):</span>
+            <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">da</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">da</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">lo</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">vmin</span><span class="p">)</span> <span class="k">if</span> <span class="n">vmin</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+        <span class="n">lo</span> <span class="o">=</span> <span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">hi</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">vmax</span><span class="p">)</span> <span class="k">if</span> <span class="n">vmax</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+        <span class="n">hi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+    <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">where</span><span class="p">((</span><span class="n">da</span> <span class="o">&gt;=</span> <span class="n">lo</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">da</span> <span class="o">&lt;=</span> <span class="n">hi</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">"chlor_a"</span><span class="p">:</span>
+        <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">da</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">da</span>
+
+
+<span class="c1"># Backwards-compatible private alias.</span>
+<span class="n">_clean_chlor_a</span> <span class="o">=</span> <span class="n">_clean_variable</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_normalise_lon</span><span class="p">(</span><span class="n">ds</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return dataset with longitude in [-180, 180) when it is 0-360."""</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+    <span class="n">lon_name</span> <span class="o">=</span> <span class="s2">"lon"</span> <span class="k">if</span> <span class="s2">"lon"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="p">(</span>
+        <span class="s2">"longitude"</span> <span class="k">if</span> <span class="s2">"longitude"</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">lon_name</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">ds</span><span class="p">,</span> <span class="kc">None</span>
+    <span class="n">lon</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="n">lon_name</span><span class="p">]</span><span class="o">.</span><span class="n">values</span>
+    <span class="k">if</span> <span class="n">lon</span><span class="o">.</span><span class="n">size</span> <span class="ow">and</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nanmax</span><span class="p">(</span><span class="n">lon</span><span class="p">))</span> <span class="o">&gt;</span> <span class="mf">180.0</span><span class="p">:</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span>
+            <span class="p">{</span><span class="n">lon_name</span><span class="p">:</span> <span class="p">((</span><span class="n">lon</span> <span class="o">+</span> <span class="mf">180.0</span><span class="p">)</span> <span class="o">%</span> <span class="mf">360.0</span><span class="p">)</span> <span class="o">-</span> <span class="mf">180.0</span><span class="p">})</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">sortby</span><span class="p">(</span><span class="n">lon_name</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">ds</span><span class="p">,</span> <span class="n">lon_name</span>
+
+
+<div class="viewcode-block" id="bbox_crosses_antimeridian">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.bbox_crosses_antimeridian">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">bbox_crosses_antimeridian</span><span class="p">(</span><span class="n">bbox</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Return True when a bbox wraps the antimeridian.</span>
+
+<span class="sd">    A crossing box has ``lon_min &gt; lon_max`` (e.g.</span>
+<span class="sd">    ``(170, 50, -170, 60)`` spans 170E through 180 to 170W).</span>
+<span class="sd">    :func:`pyearthdata.utils.validate_bbox` rejects such boxes, so</span>
+<span class="sd">    CMR searches cannot use them — but local subsetting can, via</span>
+<span class="sd">    :func:`subset_bbox`. Plain ``lon_min == lon_max`` is not crossing.</span>
+
+<span class="sd">    :param bbox: [tuple] ``(lon_min, lat_min, lon_max, lat_max)``.</span>
+<span class="sd">    :return: [bool] True for a wrap-crossing box.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        ocean.bbox_crosses_antimeridian((170, 50, -170, 60))  # True</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">lon_min</span><span class="p">,</span> <span class="n">_lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">_lat_max</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">bbox</span><span class="p">]</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"bbox must be (lon_min, lat_min, lon_max, lat_max), "</span>
+            <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="n">bbox</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">return</span> <span class="n">lon_min</span> <span class="o">&gt;</span> <span class="n">lon_max</span></div>
+
+
+
+<div class="viewcode-block" id="subset_bbox">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.subset_bbox">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">subset_bbox</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">bbox</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">VARIABLE</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Subset a dataset to a bbox, aware of the antimeridian.</span>
+
+<span class="sd">    This is the wrap-aware counterpart to plain ``.sel()`` slicing:</span>
+<span class="sd">    a crossing box (``lon_min &gt; lon_max``, e.g. ``(170, 50, -170,</span>
+<span class="sd">    60)``) is split into ``[lon_min, 180]`` and ``[-180, lon_max]``</span>
+<span class="sd">    slices concatenated along longitude. Non-crossing boxes defer to</span>
+<span class="sd">    :func:`pyearthdata.utils.validate_bbox`, so inverted latitudes</span>
+<span class="sd">    still fail. ``utils.validate_bbox`` itself is deliberately not</span>
+<span class="sd">    changed — its strict semantics guard every other module.</span>
+
+<span class="sd">    Longitudes stored as 0-360 are first normalised to [-180, 180).</span>
+<span class="sd">    Latitude slices handle both ascending and descending ``lat``</span>
+<span class="sd">    coordinates (OBPG L3m stores north-to-south).</span>
+
+<span class="sd">    :param ds: ``xarray.Dataset`` with ``lat``/``lon`` coordinates.</span>
+<span class="sd">    :param bbox: [tuple] ``(lon_min, lat_min, lon_max, lat_max)``;</span>
+<span class="sd">        ``lon_min &gt; lon_max`` means the box crosses 180/-180.</span>
+<span class="sd">    :param variable: [string] Variable kept in the result (other</span>
+<span class="sd">        data variables are dropped for memory). Pass ``None`` to</span>
+<span class="sd">        keep the whole dataset.</span>
+<span class="sd">    :return: ``xarray.Dataset`` subset (possibly empty in lon/lat).</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        sub = ocean.subset_bbox(ds, (170.0, 50.0, -170.0, 60.0))</span>
+<span class="sd">    """</span>
+    <span class="n">xr</span> <span class="o">=</span> <span class="n">_require_xarray</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">lon_min</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">,</span> <span class="n">lat_max</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">bbox</span><span class="p">]</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="s2">"bbox must be (lon_min, lat_min, lon_max, lat_max), "</span>
+            <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="n">bbox</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="o">-</span><span class="mf">90.0</span> <span class="o">&lt;=</span> <span class="n">lat_min</span> <span class="o">&lt;=</span> <span class="mf">90.0</span> <span class="ow">and</span> <span class="o">-</span><span class="mf">90.0</span> <span class="o">&lt;=</span> <span class="n">lat_max</span> <span class="o">&lt;=</span> <span class="mf">90.0</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"latitude out of range in bbox </span><span class="si">{</span><span class="n">bbox</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">lat_min</span> <span class="o">&gt;</span> <span class="n">lat_max</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Inverted bounding box: </span><span class="si">{</span><span class="n">bbox</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">lon</span> <span class="ow">in</span> <span class="p">(</span><span class="n">lon_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">):</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="o">-</span><span class="mf">180.0</span> <span class="o">&lt;=</span> <span class="n">lon</span> <span class="o">&lt;=</span> <span class="mf">180.0</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"longitude </span><span class="si">{</span><span class="n">lon</span><span class="si">}</span><span class="s2"> out of range [-180, 180]"</span><span class="p">)</span>
+    <span class="n">crossing</span> <span class="o">=</span> <span class="n">lon_min</span> <span class="o">&gt;</span> <span class="n">lon_max</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">crossing</span><span class="p">:</span>
+        <span class="n">validate_bbox</span><span class="p">(</span><span class="n">bbox</span><span class="p">)</span>
+    <span class="n">work</span><span class="p">,</span> <span class="n">lon_name</span> <span class="o">=</span> <span class="n">_normalise_lon</span><span class="p">(</span><span class="n">ds</span><span class="p">)</span>
+    <span class="n">lat_name</span> <span class="o">=</span> <span class="s2">"lat"</span> <span class="k">if</span> <span class="s2">"lat"</span> <span class="ow">in</span> <span class="n">work</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="p">(</span>
+        <span class="s2">"latitude"</span> <span class="k">if</span> <span class="s2">"latitude"</span> <span class="ow">in</span> <span class="n">work</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">lat_name</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">lon_name</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"dataset needs lat/lon coordinates"</span><span class="p">)</span>
+    <span class="c1"># Latitude: honour stored order.</span>
+    <span class="n">lat_vals</span> <span class="o">=</span> <span class="n">work</span><span class="p">[</span><span class="n">lat_name</span><span class="p">]</span><span class="o">.</span><span class="n">values</span>
+    <span class="n">lat_slice</span> <span class="o">=</span> <span class="nb">slice</span><span class="p">(</span><span class="n">lat_max</span><span class="p">,</span> <span class="n">lat_min</span><span class="p">)</span> <span class="k">if</span> <span class="n">lat_vals</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">lat_vals</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> \
+        <span class="k">else</span> <span class="nb">slice</span><span class="p">(</span><span class="n">lat_min</span><span class="p">,</span> <span class="n">lat_max</span><span class="p">)</span>
+    <span class="n">work</span> <span class="o">=</span> <span class="n">work</span><span class="o">.</span><span class="n">sel</span><span class="p">({</span><span class="n">lat_name</span><span class="p">:</span> <span class="n">lat_slice</span><span class="p">})</span>
+    <span class="k">if</span> <span class="n">crossing</span><span class="p">:</span>
+        <span class="n">left</span> <span class="o">=</span> <span class="n">work</span><span class="o">.</span><span class="n">sel</span><span class="p">({</span><span class="n">lon_name</span><span class="p">:</span> <span class="nb">slice</span><span class="p">(</span><span class="n">lon_min</span><span class="p">,</span> <span class="mf">180.0</span><span class="p">)})</span>
+        <span class="n">right</span> <span class="o">=</span> <span class="n">work</span><span class="o">.</span><span class="n">sel</span><span class="p">({</span><span class="n">lon_name</span><span class="p">:</span> <span class="nb">slice</span><span class="p">(</span><span class="o">-</span><span class="mf">180.0</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">)})</span>
+        <span class="n">work</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="p">],</span> <span class="n">dim</span><span class="o">=</span><span class="n">lon_name</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">work</span> <span class="o">=</span> <span class="n">work</span><span class="o">.</span><span class="n">sel</span><span class="p">({</span><span class="n">lon_name</span><span class="p">:</span> <span class="nb">slice</span><span class="p">(</span><span class="n">lon_min</span><span class="p">,</span> <span class="n">lon_max</span><span class="p">)})</span>
+    <span class="k">if</span> <span class="n">variable</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">variable</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">work</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"variable </span><span class="si">{</span><span class="n">variable</span><span class="si">!r}</span><span class="s2"> not in dataset "</span>
+                <span class="sa">f</span><span class="s2">"(have </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">work</span><span class="o">.</span><span class="n">data_vars</span><span class="p">)</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+        <span class="n">work</span> <span class="o">=</span> <span class="n">work</span><span class="p">[[</span><span class="n">variable</span><span class="p">]]</span>
+    <span class="k">return</span> <span class="n">work</span></div>
+
+
+
+<div class="viewcode-block" id="open_ocean">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.open_ocean">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">open_ocean</span><span class="p">(</span><span class="n">paths</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="s2">"chl"</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Open downloaded L3m ``.nc`` files of one measure, time-stacked.</span>
+
+<span class="sd">    Mirrors :func:`pyearthdata.era5.open_dataset` error style: xarray</span>
+<span class="sd">    is lazy-imported with the ``PyEarthData[xarray]`` install hint.</span>
+<span class="sd">    Each file contributes one time step (resolved from its ``time``</span>
+<span class="sd">    coordinate, OBPG global attributes, or filename — see</span>
+<span class="sd">    :func:`_dataset_time`); files are sorted by that time and</span>
+<span class="sd">    concatenated. Fill/invalid values of the measure are masked to</span>
+<span class="sd">    NaN (file ``valid_min``/``valid_max`` honoured), and the result</span>
+<span class="sd">    is optionally subset to ``bbox`` (wrap-aware, see</span>
+<span class="sd">    :func:`subset_bbox`). Requires the ``xarray`` extra.</span>
+
+<span class="sd">    :param paths: [list] Downloaded ``.nc`` paths (a single path is</span>
+<span class="sd">        also accepted).</span>
+<span class="sd">    :param product: Measure handle, as in :func:`product_info`;</span>
+<span class="sd">        supplies the default variable and units.</span>
+<span class="sd">    :param variable: [string or None] Variable to keep. ``None``</span>
+<span class="sd">        uses the product's default variable (e.g. ``Rrs_443`` for</span>
+<span class="sd">        ``product="rrs"``); pass another name (``"Rrs_488"``) for</span>
+<span class="sd">        multi-variable collections.</span>
+<span class="sd">    :param bbox: [tuple or None] Optional subset box; may cross the</span>
+<span class="sd">        antimeridian.</span>
+<span class="sd">    :return: ``xarray.Dataset`` with dimensions ``(time, lat, lon)``</span>
+<span class="sd">        and the single variable, sorted by time.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        ds = ocean.open_ocean(sorted(Path("data").glob("*.nc")),</span>
+<span class="sd">                              product="kd", bbox=(-150, 50, -130, 60))</span>
+<span class="sd">    """</span>
+    <span class="n">info</span> <span class="o">=</span> <span class="n">product_info</span><span class="p">(</span><span class="n">product</span><span class="p">)</span>
+    <span class="n">var</span> <span class="o">=</span> <span class="n">variable</span> <span class="k">if</span> <span class="n">variable</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">info</span><span class="o">.</span><span class="n">variable</span>
+    <span class="n">xr</span> <span class="o">=</span> <span class="n">_require_xarray</span><span class="p">()</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">paths</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">)):</span>
+        <span class="n">paths</span> <span class="o">=</span> <span class="p">[</span><span class="n">paths</span><span class="p">]</span>
+    <span class="n">files</span> <span class="o">=</span> <span class="p">[</span><span class="n">Path</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paths</span><span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">files</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"paths must contain at least one .nc file"</span><span class="p">)</span>
+    <span class="n">pieces</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">files</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No such file: </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">ds</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">open_dataset</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">var</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ds</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"variable </span><span class="si">{</span><span class="n">var</span><span class="si">!r}</span><span class="s2"> not in </span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> "</span>
+                    <span class="sa">f</span><span class="s2">"(have </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">ds</span><span class="o">.</span><span class="n">data_vars</span><span class="p">)</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+            <span class="n">da</span> <span class="o">=</span> <span class="n">_clean_variable</span><span class="p">(</span><span class="n">ds</span><span class="p">[</span><span class="n">var</span><span class="p">],</span> <span class="n">variable</span><span class="o">=</span><span class="n">var</span><span class="p">)</span>
+            <span class="n">stamp</span> <span class="o">=</span> <span class="n">_dataset_time</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">stamp</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"cannot determine a date for </span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">: no "</span>
+                    <span class="s2">"time coordinate, OBPG time attributes, or "</span>
+                    <span class="s2">"parseable filename date"</span><span class="p">)</span>
+            <span class="n">piece</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">to_dataset</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">var</span><span class="p">)</span>
+            <span class="n">piece</span> <span class="o">=</span> <span class="n">piece</span><span class="o">.</span><span class="n">assign_coords</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="n">stamp</span><span class="p">)</span>
+            <span class="k">if</span> <span class="s2">"time"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">piece</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
+                <span class="n">piece</span> <span class="o">=</span> <span class="n">piece</span><span class="o">.</span><span class="n">expand_dims</span><span class="p">(</span><span class="s2">"time"</span><span class="p">)</span>
+            <span class="n">pieces</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">piece</span><span class="o">.</span><span class="n">load</span><span class="p">())</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="n">ds</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+    <span class="n">combined</span> <span class="o">=</span> <span class="n">xr</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">pieces</span><span class="p">,</span> <span class="n">dim</span><span class="o">=</span><span class="s2">"time"</span><span class="p">)</span><span class="o">.</span><span class="n">sortby</span><span class="p">(</span><span class="s2">"time"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">combined</span><span class="o">.</span><span class="n">sizes</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"time"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+        <span class="n">times</span> <span class="o">=</span> <span class="n">combined</span><span class="p">[</span><span class="s2">"time"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">times</span><span class="p">))</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">times</span><span class="p">):</span>
+            <span class="n">combined</span> <span class="o">=</span> <span class="n">combined</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"time"</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">skipna</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">combined</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="n">info</span><span class="o">.</span><span class="n">units</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">var</span> <span class="o">==</span> <span class="n">info</span><span class="o">.</span><span class="n">variable</span><span class="p">:</span>
+        <span class="n">combined</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="p">[</span><span class="s2">"units"</span><span class="p">]</span> <span class="o">=</span> <span class="n">info</span><span class="o">.</span><span class="n">units</span>
+    <span class="n">combined</span><span class="p">[</span><span class="n">var</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"long_name"</span><span class="p">,</span> <span class="n">info</span><span class="o">.</span><span class="n">description</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">bbox</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">combined</span> <span class="o">=</span> <span class="n">subset_bbox</span><span class="p">(</span><span class="n">combined</span><span class="p">,</span> <span class="n">bbox</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">var</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">combined</span></div>
+
+
+
+<div class="viewcode-block" id="open_chlorophyll">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.open_chlorophyll">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">open_chlorophyll</span><span class="p">(</span><span class="n">paths</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">VARIABLE</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Open downloaded chlorophyll ``.nc`` files, time-stacked.</span>
+
+<span class="sd">    Chlorophyll-a convenience wrapper over :func:`open_ocean`.</span>
+
+<span class="sd">    :param paths: [list] Downloaded ``.nc`` paths.</span>
+<span class="sd">    :param bbox: [tuple or None] Optional wrap-aware subset box.</span>
+<span class="sd">    :param variable: [string] Variable to keep (default</span>
+<span class="sd">        :data:`VARIABLE`).</span>
+<span class="sd">    :return: ``xarray.Dataset`` with dimensions ``(time, lat, lon)``.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        ds = ocean.open_chlorophyll(sorted(Path("data").glob("*.nc")))</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">open_ocean</span><span class="p">(</span><span class="n">paths</span><span class="p">,</span> <span class="n">product</span><span class="o">=</span><span class="s2">"chl"</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">variable</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="n">bbox</span><span class="p">)</span></div>
+
+
+
+<span class="c1"># -- Region time series ---------------------------------------------------</span>
+
+<div class="viewcode-block" id="region_timeseries">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.region_timeseries">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">region_timeseries</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">VARIABLE</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Cosine-latitude weighted spatial statistics per time step.</span>
+
+<span class="sd">    For every time slice this computes the weighted mean (weights</span>
+<span class="sd">    ``cos(latitude)``, so high-latitude pixels do not dominate), the</span>
+<span class="sd">    plain median, and — critically — the valid-pixel fraction, so</span>
+<span class="sd">    cloud/land gaps stay visible instead of silently biasing the</span>
+<span class="sd">    mean. Fill/invalid values must already be NaN (see</span>
+<span class="sd">    :func:`open_chlorophyll`); NaNs are excluded from every statistic</span>
+<span class="sd">    and counted against coverage. Requires the ``dataframe`` extra</span>
+<span class="sd">    (pandas) and, for the dataset itself, ``xarray``.</span>
+
+<span class="sd">    :param ds: ``xarray.Dataset`` from :func:`open_ocean` (or any</span>
+<span class="sd">        dataset with ``(time, lat, lon)`` and the variable).</span>
+<span class="sd">    :param bbox: [tuple or None] Optional wrap-aware subset applied</span>
+<span class="sd">        first (see :func:`subset_bbox`).</span>
+<span class="sd">    :param variable: [string] Variable to summarise.</span>
+<span class="sd">    :return: ``pandas.DataFrame`` indexed by ``time`` with columns</span>
+<span class="sd">        ``&lt;variable&gt;_mean`` (cosine-weighted), ``&lt;variable&gt;_median``,</span>
+<span class="sd">        ``&lt;variable&gt;_std`` (cosine-weighted), ``valid_fraction``</span>
+<span class="sd">        (0-1), ``n_valid`` and ``n_total``. For the default</span>
+<span class="sd">        variable these are ``chlor_a_mean`` etc.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        frame = ocean.region_timeseries(ds, bbox=(-150, 50, -130, 60))</span>
+<span class="sd">        print(frame[["chlor_a_mean", "valid_fraction"]].head())</span>
+<span class="sd">    """</span>
+    <span class="n">pd</span> <span class="o">=</span> <span class="n">_require_pandas</span><span class="p">()</span>
+    <span class="n">_require_xarray</span><span class="p">()</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+    <span class="n">work</span> <span class="o">=</span> <span class="n">subset_bbox</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">bbox</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">variable</span><span class="p">)</span> \
+        <span class="k">if</span> <span class="n">bbox</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">ds</span>
+    <span class="k">if</span> <span class="n">variable</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">work</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"variable </span><span class="si">{</span><span class="n">variable</span><span class="si">!r}</span><span class="s2"> not in dataset"</span><span class="p">)</span>
+    <span class="n">da</span> <span class="o">=</span> <span class="n">work</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
+    <span class="n">lat_name</span> <span class="o">=</span> <span class="s2">"lat"</span> <span class="k">if</span> <span class="s2">"lat"</span> <span class="ow">in</span> <span class="n">da</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="s2">"latitude"</span>
+    <span class="k">if</span> <span class="s2">"time"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">da</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
+        <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">expand_dims</span><span class="p">(</span><span class="s2">"time"</span><span class="p">)</span>
+    <span class="n">weights_1d</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">deg2rad</span><span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">da</span><span class="p">[</span><span class="n">lat_name</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)))</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">times</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">da</span><span class="p">[</span><span class="s2">"time"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">stamp</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">times</span><span class="p">):</span>
+        <span class="n">field</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">isel</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="n">i</span><span class="p">)</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">field</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">lat_name</span> <span class="ow">in</span> <span class="n">field</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
+            <span class="n">axis</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">field</span><span class="o">.</span><span class="n">dims</span><span class="p">)</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">lat_name</span><span class="p">)</span>
+            <span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="n">values</span><span class="o">.</span><span class="n">ndim</span>
+            <span class="n">shape</span><span class="p">[</span><span class="n">axis</span><span class="p">]</span> <span class="o">=</span> <span class="n">weights_1d</span><span class="o">.</span><span class="n">size</span>
+            <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">broadcast_to</span><span class="p">(</span><span class="n">weights_1d</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">shape</span><span class="p">),</span> <span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>  <span class="c1"># pragma: no cover - single-latitude degenerate field</span>
+            <span class="n">w</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+        <span class="n">valid</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+        <span class="n">n_total</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">size</span><span class="p">)</span>
+        <span class="n">n_valid</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">valid</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+        <span class="n">frac</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">n_valid</span> <span class="o">/</span> <span class="n">n_total</span><span class="p">)</span> <span class="k">if</span> <span class="n">n_total</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">n_valid</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">stamp</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span> <span class="n">frac</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">n_total</span><span class="p">))</span>
+            <span class="k">continue</span>
+        <span class="n">wv</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">valid</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+        <span class="n">wsum</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">wv</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+        <span class="n">mean</span> <span class="o">=</span> <span class="nb">float</span><span class="p">((</span><span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">valid</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">*</span> <span class="n">wv</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">wsum</span><span class="p">)</span> \
+            <span class="k">if</span> <span class="n">wsum</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">)</span>
+        <span class="n">var</span> <span class="o">=</span> <span class="nb">float</span><span class="p">((</span><span class="n">wv</span> <span class="o">*</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">valid</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">mean</span><span class="p">)</span> <span class="o">-</span> <span class="n">mean</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span>
+                      <span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">/</span> <span class="n">wsum</span><span class="p">)</span> <span class="k">if</span> <span class="n">wsum</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">)</span>
+        <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">stamp</span><span class="p">,</span> <span class="n">mean</span><span class="p">,</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nanmedian</span><span class="p">(</span><span class="n">values</span><span class="p">)),</span> 
+                     <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">var</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">))),</span> <span class="n">frac</span><span class="p">,</span> <span class="n">n_valid</span><span class="p">,</span> <span class="n">n_total</span><span class="p">))</span>
+    <span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+        <span class="n">rows</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"time"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">variable</span><span class="si">}</span><span class="s2">_mean"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">variable</span><span class="si">}</span><span class="s2">_median"</span><span class="p">,</span>
+                       <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">variable</span><span class="si">}</span><span class="s2">_std"</span><span class="p">,</span> <span class="s2">"valid_fraction"</span><span class="p">,</span> <span class="s2">"n_valid"</span><span class="p">,</span>
+                       <span class="s2">"n_total"</span><span class="p">])</span>
+    <span class="n">frame</span> <span class="o">=</span> <span class="n">frame</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"time"</span><span class="p">)</span><span class="o">.</span><span class="n">sort_index</span><span class="p">()</span>
+    <span class="n">frame</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"time"</span>
+    <span class="k">return</span> <span class="n">frame</span></div>
+
+
+
+<span class="c1"># -- Climatology, anomaly and event metrics -----------------------------</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_period_key</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">period</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Group key (int/str) per timestamp for climatology binning."""</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+    <span class="n">idx</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DatetimeIndex</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">callable</span><span class="p">(</span><span class="n">period</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">period</span><span class="p">(</span><span class="n">ts</span><span class="p">)</span> <span class="k">for</span> <span class="n">ts</span> <span class="ow">in</span> <span class="n">idx</span><span class="p">]</span>
+    <span class="n">key</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">period</span><span class="p">)</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"doy"</span><span class="p">,</span> <span class="s2">"dayofyear"</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">idx</span><span class="o">.</span><span class="n">dayofyear</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"month"</span><span class="p">,):</span>
+        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">idx</span><span class="o">.</span><span class="n">month</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"8day"</span><span class="p">,</span> <span class="s2">"8-day"</span><span class="p">,</span> <span class="s2">"8d"</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[</span><span class="nb">int</span><span class="p">((</span><span class="n">d</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">//</span> <span class="mi">8</span><span class="p">)</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">idx</span><span class="o">.</span><span class="n">dayofyear</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"month-day"</span><span class="p">,</span> <span class="s2">"mmdd"</span><span class="p">,</span> <span class="s2">"day"</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">ts</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%m-</span><span class="si">%d</span><span class="s2">"</span><span class="p">)</span> <span class="k">for</span> <span class="n">ts</span> <span class="ow">in</span> <span class="n">idx</span><span class="p">]</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+        <span class="s2">"period must be 'doy', 'month', '8day', 'month-day' or a "</span>
+        <span class="sa">f</span><span class="s2">"callable, got </span><span class="si">{</span><span class="n">period</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="climatology_anomaly">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.climatology_anomaly">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">climatology_anomaly</span><span class="p">(</span><span class="n">series</span><span class="p">,</span> <span class="n">event_year</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">baseline_years</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                        <span class="n">period</span><span class="o">=</span><span class="s2">"doy"</span><span class="p">,</span> <span class="n">value_col</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Baseline climatology and event-year anomaly for one region.</span>
+
+<span class="sd">    Groups a region time series (see :func:`region_timeseries`) into</span>
+<span class="sd">    calendar periods, builds the baseline mean/std from</span>
+<span class="sd">    ``baseline_years``, then aligns the ``event_year`` observations</span>
+<span class="sd">    to that climatology. Anomalies are reported in the measure's</span>
+<span class="sd">    own units and percent, and the event valid-pixel fraction</span>
+<span class="sd">    travels alongside so cloudy periods cannot masquerade as</span>
+<span class="sd">    signal. Requires pandas.</span>
+
+<span class="sd">    :param series: ``pandas.DataFrame`` indexed by time with</span>
+<span class="sd">        ``value_col`` and ``valid_fraction`` columns.</span>
+<span class="sd">    :param event_year: [integer or None] Year treated as the event.</span>
+<span class="sd">        ``None`` (default) uses the latest year in ``series``.</span>
+<span class="sd">    :param baseline_years: [iterable or None] Baseline years.</span>
+<span class="sd">        ``None`` (default) uses every year except ``event_year``.</span>
+<span class="sd">    :param period: Binning for the climatology: ``"doy"`` (default),</span>
+<span class="sd">        ``"month"``, ``"8day"``, ``"month-day"`` or a callable</span>
+<span class="sd">        ``Timestamp -&gt; hashable``. Use ``"8day"`` for 8-day composites</span>
+<span class="sd">        and ``"doy"``/``"month-day"`` for daily series.</span>
+<span class="sd">    :param value_col: [string or None] Measure column to analyse</span>
+<span class="sd">        (e.g. ``"chlor_a_mean"``). ``None`` uses the frame's first</span>
+<span class="sd">        ``&lt;variable&gt;_mean`` column.</span>
+<span class="sd">    :return: ``pandas.DataFrame`` indexed by event time with columns</span>
+<span class="sd">        ``period``, ``event`` (event mean), ``baseline_mean``,</span>
+<span class="sd">        ``baseline_std``, ``baseline_n`` (baseline obs per period),</span>
+<span class="sd">        ``anomaly`` (event - baseline, measure units), ``anomaly_pct``</span>
+<span class="sd">        (percent vs baseline) and ``valid_fraction``.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        anom = ocean.climatology_anomaly(region_frame, event_year=2020)</span>
+<span class="sd">        print(anom["anomaly_pct"].max())</span>
+<span class="sd">    """</span>
+    <span class="n">pd</span> <span class="o">=</span> <span class="n">_require_pandas</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">value_col</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">series</span><span class="o">.</span><span class="n">columns</span>
+                      <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_mean"</span><span class="p">)]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">"series has no '&lt;variable&gt;_mean' column; pass "</span>
+                <span class="s2">"value_col= explicitly"</span><span class="p">)</span>
+        <span class="n">value_col</span> <span class="o">=</span> <span class="n">candidates</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">value_col</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">series</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"series has no column </span><span class="si">{</span><span class="n">value_col</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">_index</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">series</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">event_year</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">event_year</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">_index</span><span class="o">.</span><span class="n">year</span><span class="o">.</span><span class="n">max</span><span class="p">())</span>
+    <span class="k">if</span> <span class="n">baseline_years</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">baseline_years</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">_index</span><span class="o">.</span><span class="n">year</span><span class="p">)</span> <span class="o">-</span> <span class="p">{</span><span class="nb">int</span><span class="p">(</span><span class="n">event_year</span><span class="p">)})</span>
+    <span class="n">baseline_years</span> <span class="o">=</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">y</span><span class="p">)</span> <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="n">baseline_years</span><span class="p">]</span>
+    <span class="k">if</span> <span class="nb">int</span><span class="p">(</span><span class="n">event_year</span><span class="p">)</span> <span class="ow">in</span> <span class="n">baseline_years</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"event_year </span><span class="si">{</span><span class="n">event_year</span><span class="si">}</span><span class="s2"> must not be in baseline_years"</span><span class="p">)</span>
+    <span class="n">work</span> <span class="o">=</span> <span class="n">series</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="n">work</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">work</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+    <span class="n">work</span> <span class="o">=</span> <span class="n">work</span><span class="o">.</span><span class="n">sort_index</span><span class="p">()</span>
+    <span class="n">work</span><span class="p">[</span><span class="s2">"_period"</span><span class="p">]</span> <span class="o">=</span> <span class="n">_period_key</span><span class="p">(</span><span class="n">work</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">period</span><span class="p">)</span>
+    <span class="n">work</span><span class="p">[</span><span class="s2">"_year"</span><span class="p">]</span> <span class="o">=</span> <span class="n">work</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">year</span>
+    <span class="n">base</span> <span class="o">=</span> <span class="n">work</span><span class="p">[</span><span class="n">work</span><span class="p">[</span><span class="s2">"_year"</span><span class="p">]</span><span class="o">.</span><span class="n">isin</span><span class="p">(</span><span class="n">baseline_years</span><span class="p">)]</span>
+    <span class="n">event</span> <span class="o">=</span> <span class="n">work</span><span class="p">[</span><span class="n">work</span><span class="p">[</span><span class="s2">"_year"</span><span class="p">]</span> <span class="o">==</span> <span class="nb">int</span><span class="p">(</span><span class="n">event_year</span><span class="p">)]</span>
+    <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"series contains no </span><span class="si">{</span><span class="n">event_year</span><span class="si">}</span><span class="s2"> data"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">base</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"series contains no baseline years </span><span class="si">{</span><span class="n">baseline_years</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">grouped</span> <span class="o">=</span> <span class="n">base</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span><span class="s2">"_period"</span><span class="p">)[</span><span class="n">value_col</span><span class="p">]</span>
+    <span class="n">stats</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span>
+        <span class="s2">"baseline_mean"</span><span class="p">:</span> <span class="n">grouped</span><span class="o">.</span><span class="n">mean</span><span class="p">(),</span>
+        <span class="s2">"baseline_std"</span><span class="p">:</span> <span class="n">grouped</span><span class="o">.</span><span class="n">std</span><span class="p">(</span><span class="n">ddof</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
+        <span class="s2">"baseline_n"</span><span class="p">:</span> <span class="n">grouped</span><span class="o">.</span><span class="n">count</span><span class="p">(),</span>
+    <span class="p">})</span>
+    <span class="n">out</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">stats</span><span class="p">,</span> <span class="n">on</span><span class="o">=</span><span class="s2">"_period"</span><span class="p">)</span>
+    <span class="n">out</span><span class="p">[</span><span class="s2">"event"</span><span class="p">]</span> <span class="o">=</span> <span class="n">out</span><span class="p">[</span><span class="n">value_col</span><span class="p">]</span>
+    <span class="n">out</span><span class="p">[</span><span class="s2">"anomaly"</span><span class="p">]</span> <span class="o">=</span> <span class="n">out</span><span class="p">[</span><span class="s2">"event"</span><span class="p">]</span> <span class="o">-</span> <span class="n">out</span><span class="p">[</span><span class="s2">"baseline_mean"</span><span class="p">]</span>
+    <span class="c1"># Percent is undefined/unstable at a zero baseline; keep NaN</span>
+    <span class="c1"># there rather than emitting inf into reports.</span>
+    <span class="n">denom</span> <span class="o">=</span> <span class="n">out</span><span class="p">[</span><span class="s2">"baseline_mean"</span><span class="p">]</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">out</span><span class="p">[</span><span class="s2">"baseline_mean"</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="n">out</span><span class="p">[</span><span class="s2">"anomaly_pct"</span><span class="p">]</span> <span class="o">=</span> <span class="n">out</span><span class="p">[</span><span class="s2">"anomaly"</span><span class="p">]</span> <span class="o">/</span> <span class="n">denom</span> <span class="o">*</span> <span class="mf">100.0</span>
+    <span class="n">keep</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"_period"</span><span class="p">,</span> <span class="s2">"event"</span><span class="p">,</span> <span class="s2">"baseline_mean"</span><span class="p">,</span> <span class="s2">"baseline_std"</span><span class="p">,</span>
+            <span class="s2">"baseline_n"</span><span class="p">,</span> <span class="s2">"anomaly"</span><span class="p">,</span> <span class="s2">"anomaly_pct"</span><span class="p">]</span>
+    <span class="k">if</span> <span class="s2">"valid_fraction"</span> <span class="ow">in</span> <span class="n">out</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+        <span class="n">keep</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"valid_fraction"</span><span class="p">)</span>
+    <span class="n">out</span> <span class="o">=</span> <span class="n">out</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">{</span><span class="s2">"_period"</span><span class="p">:</span> <span class="s2">"period"</span><span class="p">})</span>
+    <span class="n">out</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"time"</span>
+    <span class="k">return</span> <span class="n">out</span></div>
+
+
+
+<div class="viewcode-block" id="difference_series">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.difference_series">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">difference_series</span><span class="p">(</span><span class="n">event_anomaly</span><span class="p">,</span> <span class="n">control_anomaly</span><span class="p">,</span>
+                      <span class="n">value_col</span><span class="o">=</span><span class="s2">"anomaly"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Event-minus-control anomaly difference.</span>
+
+<span class="sd">    Aligns two :func:`climatology_anomaly` frames on time (inner</span>
+<span class="sd">    join, so mismatched compositing never fabricates pairs) and</span>
+<span class="sd">    returns the differenced series. A localised event signal should</span>
+<span class="sd">    appear here while region-wide seasonality cancels.</span>
+
+<span class="sd">    :param event_anomaly: Anomaly frame for the event region.</span>
+<span class="sd">    :param control_anomaly: Anomaly frame for the control region.</span>
+<span class="sd">    :param value_col: [string] Column to difference (``"anomaly"``,</span>
+<span class="sd">        ``"anomaly_pct"`` or ``"event"``).</span>
+<span class="sd">    :return: ``pandas.DataFrame`` indexed by time with ``event``,</span>
+<span class="sd">        ``control`` and ``difference`` (event - control) columns,</span>
+<span class="sd">        plus both ``valid_fraction`` columns when present.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        diff = ocean.difference_series(event_anom, control_anom)</span>
+<span class="sd">    """</span>
+    <span class="n">pd</span> <span class="o">=</span> <span class="n">_require_pandas</span><span class="p">()</span>
+    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">frame</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">"event"</span><span class="p">,</span> <span class="n">event_anomaly</span><span class="p">),</span>
+                        <span class="p">(</span><span class="s2">"control"</span><span class="p">,</span> <span class="n">control_anomaly</span><span class="p">)):</span>
+        <span class="k">if</span> <span class="n">value_col</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">frame</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> frame has no column </span><span class="si">{</span><span class="n">value_col</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">cols_b</span> <span class="o">=</span> <span class="p">{</span><span class="n">value_col</span><span class="p">:</span> <span class="s2">"event"</span><span class="p">}</span>
+    <span class="n">cols_c</span> <span class="o">=</span> <span class="p">{</span><span class="n">value_col</span><span class="p">:</span> <span class="s2">"control"</span><span class="p">}</span>
+    <span class="k">if</span> <span class="s2">"valid_fraction"</span> <span class="ow">in</span> <span class="n">event_anomaly</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+        <span class="n">cols_b</span><span class="p">[</span><span class="s2">"valid_fraction"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"valid_fraction_event"</span>
+    <span class="k">if</span> <span class="s2">"valid_fraction"</span> <span class="ow">in</span> <span class="n">control_anomaly</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+        <span class="n">cols_c</span><span class="p">[</span><span class="s2">"valid_fraction"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"valid_fraction_control"</span>
+    <span class="c1"># Subset before renaming: the anomaly frame already carries an</span>
+    <span class="c1"># "event" column, so renaming first would duplicate the label.</span>
+    <span class="n">left</span> <span class="o">=</span> <span class="n">event_anomaly</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">cols_b</span><span class="p">)]</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="n">cols_b</span><span class="p">)</span>
+    <span class="n">right</span> <span class="o">=</span> <span class="n">control_anomaly</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">cols_c</span><span class="p">)]</span><span class="o">.</span><span class="n">rename</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="n">cols_c</span><span class="p">)</span>
+    <span class="n">merged</span> <span class="o">=</span> <span class="n">left</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">right</span><span class="p">,</span> <span class="n">how</span><span class="o">=</span><span class="s2">"inner"</span><span class="p">)</span>
+    <span class="n">merged</span><span class="p">[</span><span class="s2">"difference"</span><span class="p">]</span> <span class="o">=</span> <span class="n">merged</span><span class="p">[</span><span class="s2">"event"</span><span class="p">]</span> <span class="o">-</span> <span class="n">merged</span><span class="p">[</span><span class="s2">"control"</span><span class="p">]</span>
+    <span class="n">merged</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="s2">"time"</span>
+    <span class="k">return</span> <span class="n">merged</span></div>
+
+
+
+<div class="viewcode-block" id="bloom_metrics">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.bloom_metrics">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">bloom_metrics</span><span class="p">(</span><span class="n">anomaly</span><span class="p">,</span> <span class="n">event_date</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                  <span class="n">threshold_std</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">value_col</span><span class="o">=</span><span class="s2">"anomaly"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Peak, onset and duration of an event from its anomaly frame.</span>
+
+<span class="sd">    The peak anomaly (and its percent form/date), the onset lag</span>
+<span class="sd">    after ``event_date`` (first post-event exceedance of</span>
+<span class="sd">    ``baseline_mean + threshold_std * baseline_std``, i.e. baseline</span>
+<span class="sd">    +1 sigma by default), and the duration above that threshold</span>
+<span class="sd">    (total steps, longest consecutive run, first/last exceedance).</span>
+<span class="sd">    Steps are the series' own cadence (days for daily, ~8 days for</span>
+<span class="sd">    8-day composites); ``duration_days`` approximates elapsed time</span>
+<span class="sd">    from the first to last exceedance inclusive of one step. When</span>
+<span class="sd">    ``event_date`` is None, onset is the first exceedance in the</span>
+<span class="sd">    series and ``onset_lag_days`` is None.</span>
+
+<span class="sd">    :param anomaly: ``pandas.DataFrame`` from</span>
+<span class="sd">        :func:`climatology_anomaly` (needs ``anomaly``,</span>
+<span class="sd">        ``anomaly_pct``, ``baseline_mean``, ``baseline_std``).</span>
+<span class="sd">    :param event_date: [date or None] Event date (YYYY-MM-DD);</span>
+<span class="sd">        onset is measured from here. ``None`` measures onset from</span>
+<span class="sd">        the start of the series.</span>
+<span class="sd">    :param threshold_std: [float] Exceedance threshold in baseline</span>
+<span class="sd">        standard deviations above the baseline mean.</span>
+<span class="sd">    :param value_col: [string] Column tested for the peak (the</span>
+<span class="sd">        threshold always uses ``anomaly`` vs baseline spread).</span>
+<span class="sd">    :return: [dict] ``peak_anomaly``, ``peak_anomaly_pct``,</span>
+<span class="sd">        ``peak_date``, ``peak_event`` (mg/m3), ``onset_date``,</span>
+<span class="sd">        ``onset_lag_days``, ``duration_steps``,</span>
+<span class="sd">        ``duration_longest_steps``, ``duration_days``,</span>
+<span class="sd">        ``first_above``, ``last_above``, ``threshold_std``,</span>
+<span class="sd">        ``n_event_steps``. Dates are ``pandas.Timestamp`` or None.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        metrics = ocean.bloom_metrics(anom, event_date="2020-08-07")</span>
+<span class="sd">        print(metrics["peak_anomaly_pct"], metrics["onset_lag_days"])</span>
+<span class="sd">    """</span>
+    <span class="n">pd</span> <span class="o">=</span> <span class="n">_require_pandas</span><span class="p">()</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+    <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="p">(</span><span class="n">value_col</span><span class="p">,</span> <span class="s2">"baseline_mean"</span><span class="p">,</span> <span class="s2">"baseline_std"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">col</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">anomaly</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"anomaly frame has no column </span><span class="si">{</span><span class="n">col</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="n">work</span> <span class="o">=</span> <span class="n">anomaly</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="n">work</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">work</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+    <span class="n">work</span> <span class="o">=</span> <span class="n">work</span><span class="o">.</span><span class="n">sort_index</span><span class="p">()</span>
+    <span class="n">event</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">event_date</span><span class="p">)</span> <span class="k">if</span> <span class="n">event_date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">work</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"anomaly frame is empty"</span><span class="p">)</span>
+    <span class="n">peak_pos</span> <span class="o">=</span> <span class="n">work</span><span class="p">[</span><span class="n">value_col</span><span class="p">]</span><span class="o">.</span><span class="n">idxmax</span><span class="p">()</span>
+    <span class="n">peak_row</span> <span class="o">=</span> <span class="n">work</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">peak_pos</span><span class="p">]</span>
+    <span class="n">threshold</span> <span class="o">=</span> <span class="n">work</span><span class="p">[</span><span class="s2">"baseline_mean"</span><span class="p">]</span> \
+        <span class="o">+</span> <span class="nb">float</span><span class="p">(</span><span class="n">threshold_std</span><span class="p">)</span> <span class="o">*</span> <span class="n">work</span><span class="p">[</span><span class="s2">"baseline_std"</span><span class="p">]</span>
+    <span class="n">above</span> <span class="o">=</span> <span class="n">work</span><span class="p">[</span><span class="s2">"event"</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">threshold</span>
+    <span class="n">post</span> <span class="o">=</span> <span class="n">above</span><span class="p">[</span><span class="n">work</span><span class="o">.</span><span class="n">index</span> <span class="o">&gt;=</span> <span class="n">event</span><span class="p">]</span> <span class="k">if</span> <span class="n">event</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">above</span>
+    <span class="n">above_post</span> <span class="o">=</span> <span class="n">post</span><span class="p">[</span><span class="n">post</span><span class="p">]</span>
+    <span class="n">onset</span> <span class="o">=</span> <span class="n">above_post</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">above_post</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="c1"># Longest consecutive run of exceedances (in steps).</span>
+    <span class="n">longest</span> <span class="o">=</span> <span class="n">run</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">flag</span> <span class="ow">in</span> <span class="n">above</span><span class="o">.</span><span class="n">values</span><span class="p">:</span>
+        <span class="n">run</span> <span class="o">=</span> <span class="n">run</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="nb">bool</span><span class="p">(</span><span class="n">flag</span><span class="p">)</span> <span class="k">else</span> <span class="mi">0</span>
+        <span class="n">longest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">longest</span><span class="p">,</span> <span class="n">run</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">above_post</span><span class="p">):</span>
+        <span class="c1"># Approximate duration in days from cadence.</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">work</span><span class="o">.</span><span class="n">index</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">step_days</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">median</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span>
+                <span class="n">work</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">values</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s2">"timedelta64[D]"</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)))</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">step_days</span><span class="p">)</span> <span class="ow">or</span> <span class="n">step_days</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">step_days</span> <span class="o">=</span> <span class="mf">1.0</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">step_days</span> <span class="o">=</span> <span class="mf">1.0</span>
+        <span class="n">duration_days</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span>
+            <span class="p">(</span><span class="n">above_post</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="n">above_post</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="o">.</span><span class="n">days</span> <span class="o">+</span> <span class="n">step_days</span><span class="p">)</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">duration_days</span> <span class="o">=</span> <span class="mf">0.0</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"peak_anomaly"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">peak_row</span><span class="p">[</span><span class="n">value_col</span><span class="p">])</span>
+        <span class="k">if</span> <span class="n">value_col</span> <span class="ow">in</span> <span class="n">peak_row</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">),</span>
+        <span class="s2">"peak_anomaly_pct"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">peak_row</span><span class="p">[</span><span class="s2">"anomaly_pct"</span><span class="p">])</span>
+        <span class="k">if</span> <span class="s2">"anomaly_pct"</span> <span class="ow">in</span> <span class="n">peak_row</span> <span class="ow">and</span> <span class="n">pd</span><span class="o">.</span><span class="n">notna</span><span class="p">(</span><span class="n">peak_row</span><span class="p">[</span><span class="s2">"anomaly_pct"</span><span class="p">])</span>
+        <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">),</span>
+        <span class="s2">"peak_date"</span><span class="p">:</span> <span class="n">peak_pos</span><span class="p">,</span>
+        <span class="s2">"peak_event"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">peak_row</span><span class="p">[</span><span class="s2">"event"</span><span class="p">])</span>
+        <span class="k">if</span> <span class="s2">"event"</span> <span class="ow">in</span> <span class="n">peak_row</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">),</span>
+        <span class="s2">"peak_baseline_mean"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">peak_row</span><span class="p">[</span><span class="s2">"baseline_mean"</span><span class="p">]),</span>
+        <span class="s2">"onset_date"</span><span class="p">:</span> <span class="n">onset</span><span class="p">,</span>
+        <span class="s2">"onset_lag_days"</span><span class="p">:</span> <span class="nb">int</span><span class="p">((</span><span class="n">onset</span> <span class="o">-</span> <span class="n">event</span><span class="p">)</span><span class="o">.</span><span class="n">days</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">onset</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">event</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="s2">"duration_steps"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">above_post</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
+        <span class="s2">"duration_longest_steps"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">longest</span><span class="p">),</span>
+        <span class="s2">"duration_days"</span><span class="p">:</span> <span class="n">duration_days</span><span class="p">,</span>
+        <span class="s2">"first_above"</span><span class="p">:</span> <span class="n">above_post</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">above_post</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="s2">"last_above"</span><span class="p">:</span> <span class="n">above_post</span><span class="o">.</span><span class="n">index</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">above_post</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="s2">"threshold_std"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">threshold_std</span><span class="p">),</span>
+        <span class="s2">"n_event_steps"</span><span class="p">:</span> <span class="nb">int</span><span class="p">(</span><span class="n">work</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
+    <span class="p">}</span></div>
+
+
+
+<div class="viewcode-block" id="bloom_extent">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.bloom_extent">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">bloom_extent</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">threshold</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">VARIABLE</span><span class="p">,</span> <span class="n">bbox</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Fraction of valid pixels above a concentration threshold.</span>
+
+<span class="sd">    Spatial-extent companion to :func:`bloom_metrics`: per time step,</span>
+<span class="sd">    the share of valid (non-NaN) pixels whose value exceeds</span>
+<span class="sd">    ``threshold`` (in the variable's units, typically baseline mean</span>
+<span class="sd">    + 1 sigma for the region). Returns a small DataFrame so extent</span>
+<span class="sd">    can be plotted and quoted alongside the mean anomaly.</span>
+
+<span class="sd">    :param ds: ``xarray.Dataset`` from :func:`open_ocean`.</span>
+<span class="sd">    :param threshold: [float] Threshold in the variable's units.</span>
+<span class="sd">    :param variable: [string] Variable to test.</span>
+<span class="sd">    :param bbox: [tuple or None] Optional wrap-aware subset.</span>
+<span class="sd">    :return: ``pandas.DataFrame`` indexed by time with</span>
+<span class="sd">        ``extent_fraction``, ``n_above``, ``n_valid``.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        ext = ocean.bloom_extent(ds, threshold=1.0,</span>
+<span class="sd">                                 bbox=(-150, 50, -130, 60))</span>
+<span class="sd">    """</span>
+    <span class="n">pd</span> <span class="o">=</span> <span class="n">_require_pandas</span><span class="p">()</span>
+    <span class="n">_require_xarray</span><span class="p">()</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+    <span class="n">work</span> <span class="o">=</span> <span class="n">subset_bbox</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">bbox</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">variable</span><span class="p">)</span> \
+        <span class="k">if</span> <span class="n">bbox</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">ds</span>
+    <span class="n">da</span> <span class="o">=</span> <span class="n">work</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
+    <span class="k">if</span> <span class="s2">"time"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">da</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
+        <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">expand_dims</span><span class="p">(</span><span class="s2">"time"</span><span class="p">)</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">times</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">da</span><span class="p">[</span><span class="s2">"time"</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">stamp</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">times</span><span class="p">):</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">isel</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="n">i</span><span class="p">)</span><span class="o">.</span><span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+        <span class="n">valid</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+        <span class="n">n_valid</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">valid</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+        <span class="n">n_above</span> <span class="o">=</span> <span class="nb">int</span><span class="p">((</span><span class="n">valid</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">values</span> <span class="o">&gt;</span> <span class="nb">float</span><span class="p">(</span><span class="n">threshold</span><span class="p">)))</span><span class="o">.</span><span class="n">sum</span><span class="p">())</span>
+        <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">stamp</span><span class="p">,</span> <span class="nb">float</span><span class="p">(</span><span class="n">n_above</span> <span class="o">/</span> <span class="n">n_valid</span><span class="p">)</span> <span class="k">if</span> <span class="n">n_valid</span>
+                     <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="s2">"nan"</span><span class="p">),</span> <span class="n">n_above</span><span class="p">,</span> <span class="n">n_valid</span><span class="p">))</span>
+    <span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"time"</span><span class="p">,</span> <span class="s2">"extent_fraction"</span><span class="p">,</span>
+                                        <span class="s2">"n_above"</span><span class="p">,</span> <span class="s2">"n_valid"</span><span class="p">])</span>
+    <span class="k">return</span> <span class="n">frame</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="s2">"time"</span><span class="p">)</span><span class="o">.</span><span class="n">sort_index</span><span class="p">()</span></div>
+
+
+
+<div class="viewcode-block" id="plot_anomaly_series">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.plot_anomaly_series">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">plot_anomaly_series</span><span class="p">(</span><span class="n">anomaly</span><span class="p">,</span> <span class="n">ax</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Event region"</span><span class="p">,</span>
+                        <span class="n">event_date</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">event_label</span><span class="o">=</span><span class="s2">"Event"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Plot event series with its baseline band (quantitative, NetCDF).</span>
+
+<span class="sd">    Draws the event-year mean and the baseline mean +/- 1 std band</span>
+<span class="sd">    straight from the NetCDF-derived values. Valid-pixel fraction</span>
+<span class="sd">    context belongs on a twin axis in the caller if wanted.</span>
+<span class="sd">    Requires the ``plot`` extra (matplotlib), lazy-imported with the</span>
+<span class="sd">    ``PyEarthData[plot]`` install hint like Pillow/xarray elsewhere.</span>
+
+<span class="sd">    :param anomaly: ``pandas.DataFrame`` from</span>
+<span class="sd">        :func:`climatology_anomaly`.</span>
+<span class="sd">    :param ax: [matplotlib Axes or None] Axes to draw on; a new</span>
+<span class="sd">        figure is created when ``None``.</span>
+<span class="sd">    :param label: [string] Legend label for the event line.</span>
+<span class="sd">    :param event_date: [date or None] When given, drawn as a</span>
+<span class="sd">        vertical line labelled ``event_label``.</span>
+<span class="sd">    :param event_label: [string] Legend label for ``event_date``.</span>
+<span class="sd">    :return: ``matplotlib.axes.Axes`` drawn on.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        ax = ocean.plot_anomaly_series(anom, label="Region A")</span>
+<span class="sd">    """</span>
+    <span class="n">_require_matplotlib</span><span class="p">()</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+    <span class="k">if</span> <span class="n">ax</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">_</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
+    <span class="n">frame</span> <span class="o">=</span> <span class="n">anomaly</span><span class="o">.</span><span class="n">sort_index</span><span class="p">()</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">fill_between</span><span class="p">(</span><span class="n">frame</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">frame</span><span class="p">[</span><span class="s2">"baseline_mean"</span><span class="p">]</span> <span class="o">-</span> <span class="n">frame</span><span class="p">[</span><span class="s2">"baseline_std"</span><span class="p">],</span>
+                    <span class="n">frame</span><span class="p">[</span><span class="s2">"baseline_mean"</span><span class="p">]</span> <span class="o">+</span> <span class="n">frame</span><span class="p">[</span><span class="s2">"baseline_std"</span><span class="p">],</span>
+                    <span class="n">alpha</span><span class="o">=</span><span class="mf">0.25</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Baseline +/-1 std"</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">frame</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">frame</span><span class="p">[</span><span class="s2">"baseline_mean"</span><span class="p">],</span> <span class="s2">"--"</span><span class="p">,</span>
+            <span class="n">label</span><span class="o">=</span><span class="s2">"Baseline mean"</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">frame</span><span class="o">.</span><span class="n">index</span><span class="p">,</span> <span class="n">frame</span><span class="p">[</span><span class="s2">"event"</span><span class="p">],</span> <span class="n">marker</span><span class="o">=</span><span class="s2">"o"</span><span class="p">,</span> <span class="n">ms</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">label</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">event_date</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">ax</span><span class="o">.</span><span class="n">axvline</span><span class="p">(</span><span class="n">_require_pandas</span><span class="p">()</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">event_date</span><span class="p">),</span>
+                   <span class="n">color</span><span class="o">=</span><span class="s2">"k"</span><span class="p">,</span> <span class="n">ls</span><span class="o">=</span><span class="s2">":"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">event_label</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"Value (measure units)"</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"Date"</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">legend</span><span class="p">(</span><span class="n">fontsize</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">ax</span></div>
+
+
+
+<div class="viewcode-block" id="plot_chlorophyll_map">
+<a class="viewcode-back" href="../../ocean.html#pyearthdata.ocean.plot_chlorophyll_map">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">plot_chlorophyll_map</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">time_index</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ax</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">variable</span><span class="o">=</span><span class="n">VARIABLE</span><span class="p">,</span>
+                         <span class="n">vmin</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">vmax</span><span class="o">=</span><span class="mf">2.0</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""</span>
+<span class="sd">    Plot one time slice of a measure as a quantitative map.</span>
+
+<span class="sd">    Colours encode the NetCDF values directly (never GIBS tile</span>
+<span class="sd">    colours); a colourbar in the variable's units is attached.</span>
+<span class="sd">    Despite the historical name, any ``variable`` can be plotted.</span>
+<span class="sd">    Requires the ``plot`` extra (matplotlib) and ``xarray``.</span>
+
+<span class="sd">    :param ds: ``xarray.Dataset`` from :func:`open_ocean`.</span>
+<span class="sd">    :param time_index: [integer] Time position to plot.</span>
+<span class="sd">    :param ax: [matplotlib Axes or None] Axes to draw on.</span>
+<span class="sd">    :param variable: [string] Variable to plot.</span>
+<span class="sd">    :param vmin: [float] Colour-scale minimum (variable units).</span>
+<span class="sd">    :param vmax: [float] Colour-scale maximum (variable units).</span>
+<span class="sd">    :param title: [string or None] Panel title.</span>
+<span class="sd">    :return: ``matplotlib.axes.Axes`` drawn on.</span>
+
+<span class="sd">    Usage::</span>
+
+<span class="sd">        ax = ocean.plot_chlorophyll_map(ds, time_index=30,</span>
+<span class="sd">                                        title="Peak")</span>
+<span class="sd">    """</span>
+    <span class="n">_require_matplotlib</span><span class="p">()</span>
+    <span class="n">_require_xarray</span><span class="p">()</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+    <span class="k">if</span> <span class="n">ax</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">_</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+    <span class="n">da</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="n">variable</span><span class="p">]</span>
+    <span class="k">if</span> <span class="s2">"time"</span> <span class="ow">in</span> <span class="n">da</span><span class="o">.</span><span class="n">dims</span><span class="p">:</span>
+        <span class="n">da</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">isel</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">time_index</span><span class="p">))</span>
+    <span class="n">lon_name</span> <span class="o">=</span> <span class="s2">"lon"</span> <span class="k">if</span> <span class="s2">"lon"</span> <span class="ow">in</span> <span class="n">da</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="s2">"longitude"</span>
+    <span class="n">lat_name</span> <span class="o">=</span> <span class="s2">"lat"</span> <span class="k">if</span> <span class="s2">"lat"</span> <span class="ow">in</span> <span class="n">da</span><span class="o">.</span><span class="n">coords</span> <span class="k">else</span> <span class="s2">"latitude"</span>
+    <span class="n">mesh</span> <span class="o">=</span> <span class="n">ax</span><span class="o">.</span><span class="n">pcolormesh</span><span class="p">(</span><span class="n">da</span><span class="p">[</span><span class="n">lon_name</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">da</span><span class="p">[</span><span class="n">lat_name</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">,</span>
+                         <span class="n">da</span><span class="o">.</span><span class="n">values</span><span class="p">,</span> <span class="n">shading</span><span class="o">=</span><span class="s2">"auto"</span><span class="p">,</span> <span class="n">vmin</span><span class="o">=</span><span class="n">vmin</span><span class="p">,</span> <span class="n">vmax</span><span class="o">=</span><span class="n">vmax</span><span class="p">,</span>
+                         <span class="n">cmap</span><span class="o">=</span><span class="s2">"viridis"</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"Longitude"</span><span class="p">)</span>
+    <span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"Latitude"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">title</span><span class="p">:</span>
+        <span class="n">ax</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="n">title</span><span class="p">)</span>
+    <span class="n">fig</span> <span class="o">=</span> <span class="n">ax</span><span class="o">.</span><span class="n">figure</span>
+    <span class="k">if</span> <span class="n">fig</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">units</span> <span class="o">=</span> <span class="n">da</span><span class="o">.</span><span class="n">attrs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"units"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
+        <span class="n">cbar_label</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">variable</span><span class="si">}</span><span class="s2"> (</span><span class="si">{</span><span class="n">units</span><span class="si">}</span><span class="s2">)"</span> <span class="k">if</span> <span class="n">units</span> <span class="k">else</span> <span class="n">variable</span>
+        <span class="n">fig</span><span class="o">.</span><span class="n">colorbar</span><span class="p">(</span><span class="n">mesh</span><span class="p">,</span> <span class="n">ax</span><span class="o">=</span><span class="n">ax</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="n">cbar_label</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">ax</span></div>
+
+
+
+<span class="c1">#: Generic alias for :func:`plot_chlorophyll_map` (any variable).</span>
+<span class="n">plot_map</span> <span class="o">=</span> <span class="n">plot_chlorophyll_map</span>
+
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">"PRODUCTS"</span><span class="p">,</span>
+    <span class="s2">"Product"</span><span class="p">,</span>
+    <span class="s2">"COLLECTION_SHORT_NAME"</span><span class="p">,</span>
+    <span class="s2">"COLLECTION_VERSION"</span><span class="p">,</span>
+    <span class="s2">"COLLECTION_VERSION_LABEL"</span><span class="p">,</span>
+    <span class="s2">"SPATIAL_RESOLUTION"</span><span class="p">,</span>
+    <span class="s2">"UNITS"</span><span class="p">,</span>
+    <span class="s2">"VARIABLE"</span><span class="p">,</span>
+    <span class="s2">"bbox_crosses_antimeridian"</span><span class="p">,</span>
+    <span class="s2">"bloom_extent"</span><span class="p">,</span>
+    <span class="s2">"bloom_metrics"</span><span class="p">,</span>
+    <span class="s2">"chlorophyll_urls"</span><span class="p">,</span>
+    <span class="s2">"climatology_anomaly"</span><span class="p">,</span>
+    <span class="s2">"difference_series"</span><span class="p">,</span>
+    <span class="s2">"list_products"</span><span class="p">,</span>
+    <span class="s2">"open_chlorophyll"</span><span class="p">,</span>
+    <span class="s2">"open_ocean"</span><span class="p">,</span>
+    <span class="s2">"plan_download"</span><span class="p">,</span>
+    <span class="s2">"plot_anomaly_series"</span><span class="p">,</span>
+    <span class="s2">"plot_chlorophyll_map"</span><span class="p">,</span>
+    <span class="s2">"plot_map"</span><span class="p">,</span>
+    <span class="s2">"product_info"</span><span class="p">,</span>
+    <span class="s2">"product_urls"</span><span class="p">,</span>
+    <span class="s2">"region_timeseries"</span><span class="p">,</span>
+    <span class="s2">"search_chlorophyll"</span><span class="p">,</span>
+    <span class="s2">"search_chlorophyll_urls"</span><span class="p">,</span>
+    <span class="s2">"search_product"</span><span class="p">,</span>
+    <span class="s2">"search_product_urls"</span><span class="p">,</span>
+    <span class="s2">"subset_bbox"</span><span class="p">,</span>
+    <span class="s2">"summarize_download"</span><span class="p">,</span>
+<span class="p">]</span>
+</pre></div>
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../../index.html">PyEarthData</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../guide.html">User Guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../datasets.html">Datasets</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../airs.html">AIRS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../power.html">POWER Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../openmeteo.html">Open-Meteo Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../gibs.html">GIBS Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../earthdata.html">Earthdata Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../era5.html">ERA5 Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../ocean.html">Ocean Colour Module</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../utils.html">Utilities</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../../index.html">Documentation overview</a><ul>
+  <li><a href="../index.html">Module code</a><ul>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2022, Ayush Anand.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>

@@ -44,6 +44,11 @@ What each module fetches, from where, and what it needs.
      - Gridded reanalysis, single/pressure levels, NetCDF/GRIB
      - CDS API key + ``[cds]``
      - NetCDF/GRIB file, xarray
+   * - ``ocean``
+     - NASA Earthdata OBPG (MODIS-Aqua L3m via CMR)
+     - Ocean measures (chlor_a, Kd_490, POC/PIC, PAR, FLH, Rrs, IOP, SST), daily/8-day/monthly, 4 km
+     - Token to download + ``[xarray]``
+     - xarray Dataset, DataFrame
 
 Notes
 -----
