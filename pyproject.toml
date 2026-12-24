@@ -1,3 +1,82 @@
 [build-system]
-requires = ["setuptools>=41.2", "setuptools_scm", "wheel"]
+requires = ["setuptools>=61", "setuptools_scm>=7", "wheel"]
 build-backend = "setuptools.build_meta"
+
+[project]
+name = "PyEarthData"
+dynamic = ["version"]
+description = "Python Package for grabbing earth surface and atmosphere data"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [
+    {name = "Ayush Anand"},
+]
+keywords = ["earth-science", "nasa", "gis", "remote-sensing", "climate"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Natural Language :: English",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+dependencies = [
+    "requests>=2.28",
+]
+
+[project.optional-dependencies]
+dataframe = ["pandas>=1.5"]
+xarray = ["xarray>=2022.6", "netCDF4"]
+cds = ["cdsapi>=0.7"]
+image = ["Pillow>=9"]
+docs = ["sphinx>=5"]
+dev = [
+    "pytest>=7",
+    "pytest-cov>=4",
+    "pytest-vcr>=3",
+    "vcrpy>=4",
+    "pandas>=1.5",
+    "build",
+    "twine",
+]
+all = [
+    "pandas>=1.5",
+    "xarray>=2022.6",
+    "netCDF4",
+    "cdsapi>=0.7",
+    "Pillow>=9",
+]
+
+[project.urls]
+Documentation = "https://ayushanand18.github.io/PyEarthData/"
+"Bug Tracker" = "https://github.com/ayushanand18/PyEarthData/issues"
+"Source Code" = "https://github.com/ayushanand18/PyEarthData"
+
+[tool.setuptools.packages.find]
+include = ["pyearthdata*"]
+
+[tool.setuptools_scm]
+fallback_version = "1.1.0"
+write_to = "pyearthdata/_version.py"
+write_to_template = "__version__ = \"{version}\""
+tag_regex = "^(?P<prefix>v)?(?P<version>[^\\+]+)(?P<suffix>.*)?$"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "live: tests that call live public APIs (never run in CI)",
+]
+
+[tool.coverage.run]
+source = ["pyearthdata"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false

@@ -1,12 +1,5 @@
 from setuptools import setup
 
-setup(
-    # The package metadata is specified in setup.cfg but GitHub's downstream dependency graph
-    # does not work unless we put the name this here too.
-    name="PyEarthData",
-    use_scm_version={
-        "write_to": "pyearthdata/_version.py",
-        "write_to_template": '__version__ = "{version}"',
-        "tag_regex": r"^(?P<prefix>v)?(?P<version>[^\+]+)(?P<suffix>.*)?$",
-    },
-)
+# Metadata lives in pyproject.toml (PEP 621). This shim only keeps
+# setuptools_scm versioning and `pip install -e .` working.
+setup(use_scm_version=True)
