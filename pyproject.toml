@@ -35,6 +35,7 @@ dataframe = ["pandas>=1.5"]
 xarray = ["xarray>=2022.6", "netCDF4"]
 cds = ["cdsapi>=0.7"]
 image = ["Pillow>=9"]
+plot = ["matplotlib>=3.5"]
 docs = ["sphinx>=5"]
 dev = [
     "pytest>=7",
@@ -51,6 +52,7 @@ all = [
     "netCDF4",
     "cdsapi>=0.7",
     "Pillow>=9",
+    "matplotlib>=3.5",
 ]
 
 [project.urls]

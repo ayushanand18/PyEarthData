@@ -128,6 +128,82 @@ def search_granules(short_name=None, collection_concept_id=None,
     return get_json(f"{CMR_URL}/granules.json", args, **kwargs)
 
 
+def search_granules_all(short_name=None, collection_concept_id=None,
+                        start=None, end=None, bbox=None, page_size=100,
+                        max_pages=None, **kwargs):
+    """
+    Search granules across every CMR page until ``hits`` is reached.
+
+    :func:`search_granules` returns a single page (20 by default).
+    Baseline studies need hundreds of granules, so this helper loops
+    ``page_num`` until all ``hits`` are collected, de-duplicating
+    entries by ``id`` (falling back to ``title``). The return shape
+    matches :func:`search_granules` so :func:`granule_urls` works
+    unchanged.
+
+    :param short_name: [string or None] Dataset short name.
+    :param collection_concept_id: [string or None] CMR collection
+        concept ID.
+    :param start: Start date (YYYY-MM-DD or ``datetime.date``).
+    :param end: End date (YYYY-MM-DD or ``datetime.date``).
+    :param bbox: [tuple or None] ``(lon_min, lat_min, lon_max,
+        lat_max)`` spatial filter.
+    :param page_size: [integer] Results per page (CMR max 2000).
+    :param max_pages: [integer or None] Safety cap on pages fetched.
+        ``None`` follows ``hits`` (or the first short page, when the
+        CMR body carries no ``hits`` — the live CMR puts the count in
+        the ``CMR-Hits`` response header, which ``get_json`` drops)
+        to completion.
+    :return: [dict] Merged CMR JSON: ``hits`` plus ``feed.entry``
+        with every page's granules in search order.
+
+    Usage::
+
+        res = earthdata.search_granules_all(
+            short_name="MODISA_L3m_CHL", start="2020-08-01",
+            end="2020-08-31")
+        urls = earthdata.granule_urls(res)
+    """
+    if not short_name and not collection_concept_id:
+        raise ValueError(
+            "search_granules_all needs short_name or "
+            "collection_concept_id; unfiltered granule searches "
+            "are rejected by the CMR")
+    page_size = int(page_size)
+    entries = []
+    seen = set()
+    hits = None
+    page_num = 1
+    while True:
+        page = search_granules(
+            short_name=short_name,
+            collection_concept_id=collection_concept_id,
+            start=start, end=end, bbox=bbox,
+            page_size=page_size, page_num=page_num, **kwargs)
+        if hits is None and page.get("hits") is not None:
+            try:
+                hits = int(page["hits"])
+            except (TypeError, ValueError):
+                hits = None
+        batch = (page.get("feed", {}) or {}).get("entry", []) or []
+        for entry in batch:
+            key = entry.get("id") or entry.get("title") or id(entry)
+            if key not in seen:
+                seen.add(key)
+                entries.append(entry)
+        if not batch:
+            break
+        if hits and len(entries) >= hits:
+            break
+        if len(batch) < page_size:
+            break
+        page_num += 1
+        if max_pages is not None and page_num > int(max_pages):
+            break
+    return {"hits": hits if hits is not None else len(entries),
+            "feed": {"entry": entries}}
+
+
 def granule_urls(search_result):
     """
     Extract downloadable ``https`` URLs from a granule search.
@@ -255,7 +331,18 @@ def download_urls(urls, dest_dir=".", token=None, max_workers=4,
         if target.exists() and target.stat().st_size > 0:
             return target
         resp = get(url, {}, None, headers=headers, **kwargs)
-        target.write_bytes(resp.content)
+        # Stream to disk in chunks so a large L3m granule (tens of
+        # MB) is never held fully in memory alongside its siblings.
+        # Responses without iter_content (test doubles) fall back to
+        # the in-memory body.
+        iter_content = getattr(resp, "iter_content", None)
+        if callable(iter_content):
+            with open(target, "wb") as fh:
+                for chunk in iter_content(chunk_size=8192):
+                    if chunk:
+                        fh.write(chunk)
+        else:
+            target.write_bytes(resp.content)
         return target
 
     return fetch_concurrently(_one, list(urls),
@@ -274,5 +361,6 @@ __all__ = [
     "granule_urls",
     "search_collections",
     "search_granules",
+    "search_granules_all",
     "stac_search",
 ]
