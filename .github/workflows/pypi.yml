@@ -8,38 +8,34 @@ jobs:
   packages:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v5
       with:
-        python-version: 3.x
-
-    - name: Get tags
-      run: git fetch --depth=1 origin +refs/tags/*:refs/tags/*
-      shell: bash
+        python-version: "3.12"
 
     - name: Install build tools
       run: |
-        python -m pip install --upgrade pip wheel setuptools setuptools_scm build twine
+        python -m pip install --upgrade pip build twine
       shell: bash
 
-    - name: Build binary wheel
+    - name: Build sdist and wheel
       run: python -m build --sdist --wheel . --outdir dist
 
-    - name: CheckFiles
+    - name: Check distributions
       run: |
         ls dist
-      shell: bash
+        python -m twine check dist/*
 
-    - name: Test wheels
+    - name: Test wheel installs and imports
       run: |
-        cd dist && python -m pip install PyEarthData*.whl
-        python -m twine check *
-      shell: bash
+        python -m pip install --force-reinstall dist/*.whl
+        python -c "from pyearthdata import airs, earthdata, era5, gibs, openmeteo, power; print('imports ok')"
 
     - name: Publish a Python distribution to PyPI
-      uses: pypa/gh-action-pypi-publish@v1.5.1
+      uses: pypa/gh-action-pypi-publish@release/v1
       with:
-        user: __token__
         password: ${{ secrets.PYPI_API_TOKEN }}
