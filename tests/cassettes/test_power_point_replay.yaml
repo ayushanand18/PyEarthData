@@ -1,0 +1,27 @@
+interactions:
+- request:
+    body: null
+    headers:
+      Accept:
+      - '*/*'
+      Accept-Encoding:
+      - gzip, deflate
+      Connection:
+      - keep-alive
+      User-Agent:
+      - PyEarthData
+    method: GET
+    uri: https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M%2CRH2M&community=RE&longitude=77&latitude=22&start=20141201&end=20141205&format=JSON&user=DAV
+  response:
+    body:
+      string: '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [77.0,
+        22.0]}, "properties": {"parameter": {"T2M": {"20141201": 24.5, "20141202":
+        25.0, "20141203": 24.0, "20141204": 23.5, "20141205": 24.2}, "RH2M": {"20141201":
+        41.0, "20141202": 42.0, "20141203": 40.0, "20141204": 39.0, "20141205": 38.0}}}}'
+    headers:
+      Content-Type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1
