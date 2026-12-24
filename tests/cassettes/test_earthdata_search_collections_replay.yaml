@@ -1,0 +1,27 @@
+interactions:
+- request:
+    body: null
+    headers:
+      Accept:
+      - '*/*'
+      Accept-Encoding:
+      - gzip, deflate
+      Connection:
+      - keep-alive
+      User-Agent:
+      - PyEarthData
+    method: GET
+    uri: https://cmr.earthdata.nasa.gov/search/collections.json?page_size=20&page_num=1&keyword=temperature
+  response:
+    body:
+      string: '{"hits": 1, "took": 12, "feed": {"entry": [{"id": "C1-PROV", "title":
+        "MODIS Terra Surface Temperature", "short_name": "MOD11A1", "links": [{"href":
+        "https://example.org/mod11", "rel": "http://example.org/data#", "inherited":
+        true}]}]}}'
+    headers:
+      Content-Type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1
